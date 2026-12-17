@@ -17,6 +17,18 @@ as $$
   end
 $$;
 
+create function private.slot_kind_phrase(p_kind text) returns text
+language sql immutable set search_path = pg_catalog
+as $$
+  select case p_kind
+    when 'oxygen_bay' then 'powered oxygen bay'
+    when 'ada_cot' then 'ADA cot'
+    when 'dialysis_transfer' then 'dialysis transfer'
+    when 'animal_bay' then 'service-animal bay'
+    else 'general cot'
+  end
+$$;
+
 create function private.require_lead(p_drill_id uuid) returns void
 language plpgsql stable security definer set search_path = pg_catalog, public, extensions
 as $$
@@ -237,11 +249,11 @@ begin
 end;
 $$;
 
-revoke all on function private.new_intake_token(), private.slot_kind_label(text), private.require_lead(uuid), private.hazard_from_ring(jsonb),
+revoke all on function private.new_intake_token(), private.slot_kind_label(text), private.slot_kind_phrase(text), private.require_lead(uuid), private.hazard_from_ring(jsonb),
   private.seed_drill(uuid), private.start_live_drill(), private.create_drill_invite(uuid, text, uuid, uuid),
   private.accept_drill_invite(text), private.set_hazard_zone(uuid, jsonb, double precision, text),
   private.set_shelter_status(uuid, uuid, text) from public;
-grant execute on function private.slot_kind_label(text), private.require_lead(uuid), private.start_live_drill(),
+grant execute on function private.slot_kind_label(text), private.slot_kind_phrase(text), private.require_lead(uuid), private.start_live_drill(),
   private.create_drill_invite(uuid, text, uuid, uuid), private.accept_drill_invite(text),
   private.set_hazard_zone(uuid, jsonb, double precision, text), private.set_shelter_status(uuid, uuid, text)
   to authenticated;

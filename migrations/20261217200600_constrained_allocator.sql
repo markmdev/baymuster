@@ -216,7 +216,7 @@ begin
               ns.name, round((np.distance_m / 1000)::numeric, 1), sole.refs, v_rec.case_ref, ss.name, round((sp.distance_m / 1000)::numeric, 1))
             else format('%s (%s km) has no free %s left; next compatible site is %s (%s km).',
               ns.name, round((np.distance_m / 1000)::numeric, 1),
-              (select string_agg(lower(private.slot_kind_label(k)), ' + ') from unnest(v_rec.needs) k), ss.name, round((sp.distance_m / 1000)::numeric, 1))
+              (select string_agg(private.slot_kind_phrase(k), ' + ') from unnest(v_rec.needs) k), ss.name, round((sp.distance_m / 1000)::numeric, 1))
           end, coalesce(sole.ref_list, '{}')
           into v_explanation, v_held_for
         from unnest(v_s) ns, unnest(v_p) np, unnest(v_s) ss, unnest(v_p) sp,
@@ -260,7 +260,7 @@ begin
           cross join jsonb_array_elements_text(v_ctx #> array['compat', v_rec.hid]) c(sid)
           group by e.k order by 2, 1 limit 1) x;
         v_reason := 'CAPACITY_EXHAUSTED:' || v_kind;
-        v_detail := format('Every open, hazard-clear %s is committed to a higher-priority or scarcer case.', replace(v_kind, '_', ' '));
+        v_detail := format('Every open, hazard-clear %s is committed to a higher-priority or scarcer case.', private.slot_kind_phrase(v_kind));
       end if;
       v_unplaced := v_unplaced || jsonb_build_object(
         'household_id', v_rec.hid, 'case_ref', v_rec.case_ref, 'needs', to_jsonb(v_rec.needs),

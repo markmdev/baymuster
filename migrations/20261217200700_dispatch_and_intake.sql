@@ -248,6 +248,16 @@ create function public.release_assignment(p_drill_id uuid, p_shelter_id uuid, p_
 language sql volatile security invoker set search_path = pg_catalog, public
 as $$ select private.release_assignment(p_drill_id, p_shelter_id, p_intake_token) $$;
 
+create function private.perimeter_presets() returns jsonb
+language sql stable security definer set search_path = pg_catalog, public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('key', f.key, 'label', f.label, 'buffer_meters', f.buffer_meters, 'ring', f.ring) order by f.key), '[]')
+    from private.fixture_hazards f
+$$;
+
+revoke all on function private.perimeter_presets() from public;
+grant execute on function private.perimeter_presets() to authenticated;
+
 create function public.drill_snapshot(p_drill_id uuid) returns jsonb
 language sql stable security invoker set search_path = pg_catalog, public, extensions
 as $$
@@ -277,6 +287,7 @@ as $$
     'briefs', coalesce((select jsonb_agg(jsonb_build_object('id', b.id, 'audience', b.audience, 'shelter_id', b.shelter_id,
         'version', b.version, 'title', b.title, 'body_markdown', b.body_markdown) order by b.audience, b.title)
       from public.incident_briefs b where b.drill_id = p_drill_id), '[]'),
+    'perimeter_presets', private.perimeter_presets(),
     'my_roles', coalesce((select jsonb_agg(jsonb_build_object('role', m.role, 'shelter_id', m.shelter_id,
         'household_id', m.household_id)) from public.drill_memberships m
       where m.drill_id = p_drill_id and m.user_id = (select auth.uid())), '[]'))
