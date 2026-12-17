@@ -4,7 +4,7 @@
   "h20_m": 1450.1,
   "h21_m": 1550
  },
- "recorded_at": "2026-12-17T21:27:07.637Z",
+ "recorded_at": "2026-12-17T21:35:31.728Z",
  "fixture_replay": {
   "eligible": 20,
   "placed": 19,
@@ -54,18 +54,18 @@
    "Index Scan (hazard_zones_pkey)",
    "Index Scan (household_registry_geog_idx)"
   ],
-  "explain_execution_ms": 6.427,
-  "explain_planning_ms": 0.481,
-  "query_p50_ms": 0.94,
-  "query_p95_ms": 1.44
+  "explain_execution_ms": 12.056,
+  "explain_planning_ms": 1.542,
+  "query_p50_ms": 3.21,
+  "query_p95_ms": 6.13
  },
  "latency_local": {
-  "preview_http_p50_ms": 11.69,
-  "preview_http_p95_ms": 16.05,
-  "preview_sql_p50_ms": 4.28,
-  "preview_sql_p95_ms": 6.88,
-  "confirm_http_p50_ms": 6.33,
-  "confirm_http_p95_ms": 12.11,
+  "preview_http_p50_ms": 17.94,
+  "preview_http_p95_ms": 30.41,
+  "preview_sql_p50_ms": 6.24,
+  "preview_sql_p95_ms": 8.78,
+  "confirm_http_p50_ms": 9.24,
+  "confirm_http_p95_ms": 15.77,
   "runs": 20,
   "note": "Loopback only: no network, TLS or cold wake."
  },
@@ -79,7 +79,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 39.9
+   "wall_ms": 80.1
   },
   {
    "run": 2,
@@ -90,7 +90,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 25.9
+   "wall_ms": 11.8
   },
   {
    "run": 3,
@@ -101,7 +101,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 6.4
+   "wall_ms": 15.5
   }
  ],
  "direct_23P01": {
@@ -684,5 +684,5 @@
   "second_client_rows": 0,
   "signed_out_rpc_status": 401
  },
- "source_commit": "fadb969"
+ "source_commit": "cfa4cca"
 }
