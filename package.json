@@ -1,0 +1,22 @@
+{
+  "name": "baymuster",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "db:migrate": "npm run migrate -w @baymuster/local-backend",
+    "dev": "npm run dev -w @baymuster/local-backend",
+    "preview": "npm run preview -w @baymuster/local-backend",
+    "build": "npm run build -w @baymuster/web",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test -w @baymuster/local-backend && npm run test -w @baymuster/web",
+    "replay:publish": "npm run replay:publish -w @baymuster/local-backend",
+    "proof:export": "npm run proof:export -w @baymuster/local-backend"
+  }
+}
