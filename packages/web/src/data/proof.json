@@ -1,0 +1,688 @@
+{
+ "geography_boundary": {
+  "h19_m": 0.43,
+  "h20_m": 1450.1,
+  "h21_m": 1550
+ },
+ "recorded_at": "2026-12-17T21:27:07.637Z",
+ "fixture_replay": {
+  "eligible": 20,
+  "placed": 19,
+  "upper_bound": 19,
+  "unplaced": [
+   "H-05 CAPACITY_EXHAUSTED:dialysis_transfer"
+  ],
+  "greedy_placed": 18,
+  "greedy_stranded": [
+   "H-02",
+   "H-05"
+  ],
+  "diversion": "Santa Rosa Veterans Memorial Building (3.0 km) is the only compatible site for H-02, so H-01 goes to Finley Community Center (5.0 km) and both are placed.",
+  "scarcity_diversions": [
+   "H-01",
+   "H-08",
+   "H-09"
+  ]
+ },
+ "closure_replan": {
+  "placed": 17,
+  "unplaced": [
+   "H-04 CAPACITY_EXHAUSTED:dialysis_transfer",
+   "H-05 CAPACITY_EXHAUSTED:dialysis_transfer",
+   "H-02 SHELTER_CLOSED"
+  ]
+ },
+ "perimeter_move": {
+  "eligible": 21,
+  "placed": 18,
+  "excluded": [
+   "A",
+   "F"
+  ]
+ },
+ "polygon_rejections": {
+  "self_intersection": "INVALID_POLYGON",
+  "oversized": "9296 km² exceeds the 1,500 km² drill limit.",
+  "over_complex": "POLYGON_TOO_COMPLEX"
+ },
+ "spatial_bench": {
+  "rows": 10024,
+  "matched_in_buffer": 204,
+  "plan_nodes": [
+   "Aggregate",
+   "Nested Loop",
+   "Index Scan (hazard_zones_pkey)",
+   "Index Scan (household_registry_geog_idx)"
+  ],
+  "explain_execution_ms": 6.427,
+  "explain_planning_ms": 0.481,
+  "query_p50_ms": 0.94,
+  "query_p95_ms": 1.44
+ },
+ "latency_local": {
+  "preview_http_p50_ms": 11.69,
+  "preview_http_p95_ms": 16.05,
+  "preview_sql_p50_ms": 4.28,
+  "preview_sql_p95_ms": 6.88,
+  "confirm_http_p50_ms": 6.33,
+  "confirm_http_p95_ms": 12.11,
+  "runs": 20,
+  "note": "Loopback only: no network, TLS or cold wake."
+ },
+ "race_last_bay": [
+  {
+   "run": 1,
+   "committed": 1,
+   "capacity_conflicts": 9,
+   "http_5xx": 0,
+   "overlaps": 0,
+   "partial_bundles": 0,
+   "double_placed": 0,
+   "all_in_flight_together": true,
+   "wall_ms": 39.9
+  },
+  {
+   "run": 2,
+   "committed": 1,
+   "capacity_conflicts": 9,
+   "http_5xx": 0,
+   "overlaps": 0,
+   "partial_bundles": 0,
+   "double_placed": 0,
+   "all_in_flight_together": true,
+   "wall_ms": 25.9
+  },
+  {
+   "run": 3,
+   "committed": 1,
+   "capacity_conflicts": 9,
+   "http_5xx": 0,
+   "overlaps": 0,
+   "partial_bundles": 0,
+   "double_placed": 0,
+   "all_in_flight_together": true,
+   "wall_ms": 6.4
+  }
+ ],
+ "direct_23P01": {
+  "overlapping_insert": "23P01 resource_reservations_no_overlap",
+  "non_overlapping_inserts": 2
+ },
+ "same_household_race": {
+  "outcomes": [
+   "HOUSEHOLD_ALREADY_PLACED",
+   "ok"
+  ],
+  "active_placements": 1
+ },
+ "overdue_hold": {
+  "while_overdue": "CAPACITY_CONFLICT",
+  "released_slots": 2,
+  "after_release": "ok"
+ },
+ "idempotent_replay": {
+  "placements": 19,
+  "duplicate_rows_after_replay": 0,
+  "concurrent_double_submit_waves": 1
+ },
+ "stale_version": {
+  "code": "STALE_STATE_VERSION",
+  "expected": 1,
+  "current": 2,
+  "rows_written": 0
+ },
+ "rls_matrix": {
+  "checks": 71,
+  "passed": 71,
+  "rows": [
+   {
+    "persona": "dispatch_1",
+    "check": "household registry, own drill",
+    "expect": "24 rows",
+    "got": "24 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_1",
+    "check": "assignments, own drill",
+    "expect": "19 rows",
+    "got": "19 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_1",
+    "check": "briefs, all audiences",
+    "expect": "8 rows",
+    "got": "8 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "household registry, own drill",
+    "expect": "24 rows",
+    "got": "24 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "intake list, Shelter A",
+    "expect": "6 rows",
+    "got": "6 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "names, addresses or case notes in intake payload",
+    "expect": "0 found",
+    "got": "0 found",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "briefs visible",
+    "expect": "1 rows",
+    "got": "1 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_B1",
+    "check": "intake list, Shelter B",
+    "expect": "2 rows",
+    "got": "2 rows",
+    "pass": true
+   },
+   {
+    "persona": "resident_A1",
+    "check": "household registry",
+    "expect": "1 rows",
+    "got": "1 rows",
+    "pass": true
+   },
+   {
+    "persona": "resident_A1",
+    "check": "own placement",
+    "expect": "1 rows",
+    "got": "1 rows",
+    "pass": true
+   },
+   {
+    "persona": "resident_A1",
+    "check": "resident notice only",
+    "expect": "1 rows",
+    "got": "1 rows",
+    "pass": true
+   },
+   {
+    "persona": "resident_B1",
+    "check": "household registry",
+    "expect": "1 rows",
+    "got": "1 rows",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "published replay summary",
+    "expect": "1 rows",
+    "got": "1 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "household_registry of drill_1",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "dispatch_assignments of drill_1",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "incident_briefs of drill_1",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "shelters of drill_1",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "drills of drill_1",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "resource_reservations of drill_1",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "drill_memberships of drill_1",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "hazard_zones of drill_1",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "preview drill_1",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "close a drill_1 shelter",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "mint invite into drill_1",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "confirm into drill_1",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_2",
+    "check": "intake list of drill_1 Shelter A",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "shelter_B1",
+    "check": "intake list of Shelter A",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "shelter_B1",
+    "check": "mark a Shelter A token arrived",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "shelter_B1",
+    "check": "release a Shelter A token",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "shelter_B1",
+    "check": "Shelter A token via own shelter id",
+    "expect": "TOKEN_NOT_EXPECTED_HERE",
+    "got": "TOKEN_NOT_EXPECTED_HERE",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "intake list of Shelter B",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "drill_invites incl. token hash column",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "household_registry",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "dispatch_assignments",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "resource_reservations",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "dispatch_waves",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "dispatch_only briefs",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "Shelter B brief",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "preview",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "resident_A1",
+    "check": "H-09 registry row",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "resident_A1",
+    "check": "H-09 placement",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "resident_A1",
+    "check": "shelter briefs",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   },
+   {
+    "persona": "resident_A1",
+    "check": "intake list",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "resident_A1",
+    "check": "mark own token arrived",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read household_registry",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read dispatch_assignments",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read incident_briefs",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read drills",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read shelters",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read drill_memberships",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read resource_reservations",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read hazard_zones",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read shelter_resource_slots",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read dispatch_waves",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "read drill_invites",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "rpc start_live_drill",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "rpc preview_dispatch_wave",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "rpc confirm_dispatch_wave",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "rpc set_shelter_status",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "rpc accept_drill_invite",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "rpc list_shelter_intake",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "rpc release_assignment",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "anon",
+    "check": "write replay_snapshots",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "outsider",
+    "check": "replay a used invite to claim a role",
+    "expect": "INVITE_INVALID_OR_USED",
+    "got": "INVITE_INVALID_OR_USED",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_1",
+    "check": "mint a dispatch_lead invite",
+    "expect": "INVALID_ROLE",
+    "got": "INVALID_ROLE",
+    "pass": true
+   },
+   {
+    "persona": "outsider",
+    "check": "insert own dispatch_lead membership",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_1",
+    "check": "direct insert into dispatch_assignments",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_1",
+    "check": "direct PATCH of a shelter",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "dispatch_1",
+    "check": "direct DELETE of a household",
+    "expect": "denied 42501",
+    "got": "denied 42501",
+    "pass": true
+   },
+   {
+    "persona": "database",
+    "check": "state after all negative controls",
+    "expect": "unchanged",
+    "got": "unchanged",
+    "pass": true
+   },
+   {
+    "persona": "shelter_A1",
+    "check": "same URL right after dispatcher read",
+    "expect": "0 rows",
+    "got": "0 rows",
+    "pass": true
+   }
+  ]
+ },
+ "platform": {
+  "postgres": "PostgreSQL 17.6 (Postgres.app)",
+  "postgis_full": "PostGIS 3.5.3 · GEOS 3.13.1-CAPI-1.19.2 · PROJ 9.5.1",
+  "extensions": {
+   "btree_gist": "1.7",
+   "postgis": "3.5.3"
+  },
+  "migrations": [
+   "20261217200100_extensions_and_schemas.sql eab79a3073fd",
+   "20261217200200_drill_tables.sql a6ff65995849",
+   "20261217200300_access_policies.sql 0973d6cf68e4",
+   "20261217200400_drill_fixture.sql b832485c792c",
+   "20261217200500_drill_lifecycle.sql ec97f3afd65d",
+   "20261217200600_constrained_allocator.sql 00c1489fb0df",
+   "20261217200700_dispatch_and_intake.sql a1b9453faf31",
+   "20261217200800_boarding_pass_and_replay.sql 84bd5525677f"
+  ]
+ },
+ "no_temp_privilege": {
+  "authenticated_has_temp": false,
+  "preview_placed": 19
+ },
+ "public_replay": {
+  "placed": 19,
+  "households": 24,
+  "private_fields_found": 0
+ },
+ "boarding_pass": {
+  "shelter": "A",
+  "clearance_m": 2651,
+  "prepared": [
+   "ADA cot A1",
+   "Oxygen bay A1"
+  ],
+  "private_fields_found": 0,
+  "unplaced_household_pass": "no shelter shown"
+ },
+ "two_bay": {
+  "greedy_placed": 1,
+  "baymuster_placed": 2,
+  "h01_diverted": "Site A (1.2 km) is the only compatible site for H-02, so H-01 goes to Site B (2.1 km) and both are placed."
+ },
+ "sdk_contract": {
+  "client": "@aws-amplifygen3/backend-client-js 1.0.0",
+  "auth_mode": "token",
+  "sign_up": "throwaway email, session at once",
+  "drill_through_rpc": 19,
+  "second_client_rows": 0,
+  "signed_out_rpc_status": 401
+ },
+ "source_commit": "fadb969"
+}

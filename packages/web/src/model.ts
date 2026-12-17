@@ -1,0 +1,206 @@
+export type Kind = 'oxygen_bay' | 'ada_cot' | 'dialysis_transfer' | 'animal_bay' | 'general_cot';
+export type LonLat = [number, number];
+
+export const KIND_ORDER: Kind[] = ['oxygen_bay', 'ada_cot', 'dialysis_transfer', 'animal_bay', 'general_cot'];
+export const KINDS: Record<Kind, { short: string; label: string }> = {
+  oxygen_bay: { short: 'O2', label: 'Powered O2 bay' },
+  ada_cot: { short: 'ADA', label: 'ADA cot' },
+  dialysis_transfer: { short: 'DIA', label: 'Dialysis transfer' },
+  animal_bay: { short: 'SVC', label: 'Service-animal bay' },
+  general_cot: { short: 'COT', label: 'General cot' },
+};
+
+const REASONS: Record<string, string> = {
+  SHELTER_CLOSED: 'Only compatible site is closed',
+  SHELTER_IN_HAZARD_BUFFER: 'Only compatible site is inside the warning buffer',
+  NO_COMPATIBLE_BUNDLE: 'No site offers this combination of equipment',
+};
+
+export function reasonText(code: string): string {
+  const [head, kind] = code.split(':');
+  if (head === 'CAPACITY_EXHAUSTED' && kind in KINDS) return `No ${KINDS[kind as Kind].label.replace(/^Powered /, 'powered ').replace(/^(Dialysis|Service|General)/, (m) => m.toLowerCase())} left in range`;
+  return REASONS[code] ?? code;
+}
+
+export type Shelter = {
+  id: string | null;
+  code: string;
+  name: string;
+  short: string;
+  address: string;
+  at: LonLat;
+  status: 'open' | 'closed';
+  capacity: Partial<Record<Kind, number>>;
+};
+export type Household = { id: string | null; ref: string; needs: Kind[]; at: LonLat };
+export type Placement = {
+  ref: string;
+  householdId: string | null;
+  needs: Kind[];
+  to: string;
+  meters: number;
+  nearestMeters: number;
+  from: string | null;
+  heldFor: string[];
+  why: string;
+  token: string | null;
+  raw: unknown;
+};
+export type Unplaced = { ref: string; needs: Kind[]; code: string; detail: string };
+export type Excluded = { code: string; reason: 'SHELTER_CLOSED' | 'SHELTER_IN_HAZARD_BUFFER'; meters: number };
+export type Hazard = { id: string | null; label: string; bufferMeters: number; ring: LonLat[]; buffer: LonLat[] };
+export type Plan = {
+  eligible: number;
+  placed: number;
+  upper: number;
+  alreadyPlaced: number;
+  stateVersion: number | null;
+  greedy: { placed: number; stranded: string[] } | null;
+  placements: Placement[];
+  unplaced: Unplaced[];
+  excluded: Excluded[];
+};
+export type Scene = { fixture: string; hazard: Hazard; shelters: Shelter[]; households: Household[]; plan: Plan };
+
+type Geometry = { coordinates: LonLat[][] };
+const openRing = (g: Geometry): LonLat[] => g.coordinates[0].slice(0, -1);
+
+function shelterCodes(shelters: { id?: string; code: string }[]): Map<string, string> {
+  return new Map(shelters.filter((s) => s.id).map((s) => [s.id!, s.code]));
+}
+
+function planFrom(plan: any, codeOf: (id: string | null) => string | null): Plan {
+  return {
+    eligible: plan.eligible_count,
+    placed: plan.placed_count,
+    upper: plan.upper_bound,
+    alreadyPlaced: plan.already_placed_count ?? 0,
+    stateVersion: plan.state_version ?? null,
+    greedy: plan.greedy_baseline ? { placed: plan.greedy_baseline.placed_count, stranded: plan.greedy_baseline.stranded_case_refs } : null,
+    placements: plan.assignments.map((a: any): Placement => ({
+      ref: a.case_ref, householdId: a.household_id ?? null, needs: a.needs, to: a.shelter_code, meters: a.distance_m,
+      nearestMeters: a.nearest_distance_m, from: a.diverted_from_code ?? codeOf(a.diverted_from_shelter_id ?? null),
+      heldFor: a.held_for ?? [], why: a.explanation ?? '', token: null, raw: a,
+    })),
+    unplaced: plan.unplaced.map((u: any): Unplaced => ({ ref: u.case_ref, needs: u.needs, code: u.reason_code, detail: u.detail })),
+    excluded: plan.excluded_shelters.map((x: any): Excluded => ({ code: x.code, reason: x.reason, meters: Math.round(x.hazard_distance_m) })),
+  };
+}
+
+export function sceneFromReplay(replay: any): Scene {
+  return {
+    fixture: replay.fixture_version,
+    hazard: { id: null, label: replay.hazard.label, bufferMeters: replay.hazard.buffer_meters, ring: openRing(replay.hazard.geometry), buffer: openRing(replay.hazard.buffer_geometry) },
+    shelters: replay.shelters.map((s: any): Shelter => ({
+      id: null, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status, capacity: s.capacity })),
+    households: replay.households.map((h: any): Household => ({ id: null, ref: h.case_ref, needs: h.needs, at: [h.lon, h.lat] })),
+    plan: planFrom(replay.plan, () => null),
+  };
+}
+
+export function sceneFromDrill(snapshot: any, plan: any): Scene {
+  const codes = shelterCodes(snapshot.shelters);
+  const count = (slots: { kind: Kind }[]) => {
+    const out: Partial<Record<Kind, number>> = {};
+    for (const slot of slots) out[slot.kind] = (out[slot.kind] ?? 0) + 1;
+    return out;
+  };
+  return {
+    fixture: snapshot.drill.fixture_version,
+    hazard: { id: snapshot.hazard.id, label: snapshot.hazard.label, bufferMeters: snapshot.hazard.buffer_meters,
+      ring: openRing(snapshot.hazard.geometry), buffer: openRing(snapshot.hazard.buffer_geometry) },
+    shelters: snapshot.shelters.map((s: any): Shelter => ({
+      id: s.id, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status,
+      capacity: count(s.slots) })),
+    households: snapshot.households.map((h: any): Household => ({ id: h.id, ref: h.case_ref, needs: h.needs, at: [h.lon, h.lat] })),
+    plan: planFrom(plan, (id) => (id ? codes.get(id) ?? null : null)),
+  };
+}
+
+export function withTokens(scene: Scene, wave: { household_id: string; intake_token: string }[]): Scene {
+  const tokens = new Map(wave.map((a) => [a.household_id, a.intake_token]));
+  return { ...scene, plan: { ...scene.plan, placements: scene.plan.placements.map((p) => ({ ...p, token: tokens.get(p.householdId ?? '') ?? p.token })) } };
+}
+
+export type SiteState = { shelter: Shelter; state: 'open' | 'closed' | 'buffer'; meters: number; rows: Placement[];
+  kinds: { kind: Kind; capacity: number; used: number }[]; used: number; capacity: number };
+
+export function sites(scene: Scene): SiteState[] {
+  return scene.shelters.map((shelter) => {
+    const excluded = scene.plan.excluded.find((x) => x.code === shelter.code);
+    const rows = scene.plan.placements.filter((p) => p.to === shelter.code);
+    const kinds = KIND_ORDER.filter((k) => shelter.capacity[k]).map((kind) => ({
+      kind, capacity: shelter.capacity[kind]!, used: rows.filter((p) => p.needs.includes(kind)).length }));
+    return {
+      shelter, rows, kinds,
+      state: excluded ? (excluded.reason === 'SHELTER_CLOSED' ? 'closed' : 'buffer') : shelter.status === 'closed' ? 'closed' : 'open',
+      meters: excluded?.meters ?? 0,
+      used: kinds.reduce((n, k) => n + k.used, 0),
+      capacity: kinds.reduce((n, k) => n + k.capacity, 0),
+    };
+  });
+}
+
+export type Scarcity = { holders: Placement[]; moves: Placement[] };
+
+export function scarcity(scene: Scene): Scarcity | null {
+  const moves = scene.plan.placements.filter((p) => p.heldFor.length > 0);
+  if (!moves.length) return null;
+  const held = new Set(moves.flatMap((m) => m.heldFor));
+  return { moves, holders: scene.plan.placements.filter((p) => held.has(p.ref)) };
+}
+
+export type PlanDiff = { title: string; moved: [string, string, string][]; placed: [string, string][]; unplaced: [string, string][]; dropped: string[] };
+
+export function diffPlans(title: string, before: Plan, after: Plan): PlanDiff {
+  const was = new Map(before.placements.map((p) => [p.ref, p.to]));
+  const wasUnplaced = new Set(before.unplaced.map((u) => u.ref));
+  const now = new Set([...after.placements.map((p) => p.ref), ...after.unplaced.map((u) => u.ref)]);
+  return {
+    title,
+    moved: after.placements.filter((p) => was.has(p.ref) && was.get(p.ref) !== p.to).map((p) => [p.ref, was.get(p.ref)!, p.to]),
+    placed: after.placements.filter((p) => !was.has(p.ref)).map((p) => [p.ref, p.to]),
+    unplaced: after.unplaced.filter((u) => !wasUnplaced.has(u.ref)).map((u) => [u.ref, u.code]),
+    dropped: [...was.keys(), ...wasUnplaced].filter((ref) => !now.has(ref)).sort(),
+  };
+}
+
+export type Filter = Kind | 'diverted' | 'unplaced';
+export const FILTERS: { id: Filter; label: string }[] = [
+  { id: 'oxygen_bay', label: 'Needs O2 power' },
+  { id: 'dialysis_transfer', label: 'Dialysis' },
+  { id: 'ada_cot', label: 'ADA cot' },
+  { id: 'animal_bay', label: 'Service animal' },
+  { id: 'diverted', label: 'Diverted' },
+  { id: 'unplaced', label: 'Unplaced' },
+];
+
+export function matchesFilter(scene: Scene, ref: string, filter: Filter | null): boolean {
+  if (!filter) return true;
+  const placement = scene.plan.placements.find((p) => p.ref === ref);
+  const unplaced = scene.plan.unplaced.find((u) => u.ref === ref);
+  if (filter === 'unplaced') return Boolean(unplaced);
+  if (filter === 'diverted') return Boolean(placement?.from);
+  return Boolean((placement ?? unplaced)?.needs.includes(filter));
+}
+
+export const km = (meters: number) => `${(meters / 1000).toFixed(1)} km`;
+export const tokenParts = (token: string): [string, string] => [token.slice(0, -3), token.slice(-3)];
+
+export const PRIORITY_ORDERS: { id: string; label: string; order: Kind[] }[] = [
+  { id: 'dialysis', label: 'Dialysis > O2 > ADA', order: ['dialysis_transfer', 'oxygen_bay', 'ada_cot', 'animal_bay', 'general_cot'] },
+  { id: 'oxygen', label: 'O2 > Dialysis > ADA', order: ['oxygen_bay', 'dialysis_transfer', 'ada_cot', 'animal_bay', 'general_cot'] },
+  { id: 'access', label: 'ADA > Service animal > O2', order: ['ada_cot', 'animal_bay', 'oxygen_bay', 'dialysis_transfer', 'general_cot'] },
+];
+
+export type Command = { group: string; label: string; run: () => void };
+
+export function searchCommands(commands: Command[], query: string): Command[] {
+  const words = query.toLowerCase().replace(/₂/g, '2').split(/\s+/).filter(Boolean);
+  return commands.filter((c) => words.every((w) => `${c.group} ${c.label}`.toLowerCase().includes(w)));
+}
+
+export function findToken<T extends { intake_token: string }>(rows: T[], typed: string): T[] {
+  const q = typed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return q ? rows.filter((r) => r.intake_token.replace('-', '').includes(q)) : rows;
+}

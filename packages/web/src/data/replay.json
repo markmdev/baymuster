@@ -1,0 +1,756 @@
+{
+ "plan": {
+  "unplaced": [
+   {
+    "needs": [
+     "dialysis_transfer"
+    ],
+    "detail": "Every open, hazard-clear dialysis transfer is committed to a higher-priority or scarcer case.",
+    "case_ref": "H-05",
+    "reason_code": "CAPACITY_EXHAUSTED:dialysis_transfer"
+   }
+  ],
+  "assignments": [
+   {
+    "needs": [
+     "dialysis_transfer"
+    ],
+    "case_ref": "H-03",
+    "held_for": [],
+    "distance_m": 4056.5,
+    "explanation": "",
+    "shelter_code": "A",
+    "diverted_from_code": null,
+    "nearest_distance_m": 4056.5
+   },
+   {
+    "needs": [
+     "dialysis_transfer"
+    ],
+    "case_ref": "H-04",
+    "held_for": [],
+    "distance_m": 16668.2,
+    "explanation": "Santa Rosa Veterans Memorial Building (8.2 km) has no free dialysis transfer left; next compatible site is Callinan Sports Center (16.7 km).",
+    "shelter_code": "E",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 8178.1
+   },
+   {
+    "needs": [
+     "oxygen_bay"
+    ],
+    "case_ref": "H-01",
+    "held_for": [
+     "H-02"
+    ],
+    "distance_m": 4987.1,
+    "explanation": "Santa Rosa Veterans Memorial Building (3.0 km) is the only compatible site for H-02, so H-01 goes to Finley Community Center (5.0 km) and both are placed.",
+    "shelter_code": "C",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 2960.2
+   },
+   {
+    "needs": [
+     "oxygen_bay",
+     "ada_cot"
+    ],
+    "case_ref": "H-02",
+    "held_for": [],
+    "distance_m": 7375.1,
+    "explanation": "",
+    "shelter_code": "A",
+    "diverted_from_code": null,
+    "nearest_distance_m": 7375.1
+   },
+   {
+    "needs": [
+     "ada_cot"
+    ],
+    "case_ref": "H-08",
+    "held_for": [
+     "H-02"
+    ],
+    "distance_m": 14487.5,
+    "explanation": "Santa Rosa Veterans Memorial Building (4.6 km) is the only compatible site for H-02, so H-08 goes to Callinan Sports Center (14.5 km) and both are placed.",
+    "shelter_code": "E",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 4567.3
+   },
+   {
+    "needs": [
+     "ada_cot"
+    ],
+    "case_ref": "H-09",
+    "held_for": [
+     "H-02"
+    ],
+    "distance_m": 28374.3,
+    "explanation": "Santa Rosa Veterans Memorial Building (7.6 km) is the only compatible site for H-02, so H-09 goes to Sonoma-Marin Fairgrounds (28.4 km) and both are placed.",
+    "shelter_code": "B",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 7649
+   },
+   {
+    "needs": [
+     "general_cot",
+     "animal_bay"
+    ],
+    "case_ref": "H-06",
+    "held_for": [],
+    "distance_m": 27537,
+    "explanation": "Healdsburg Community Center (23.6 km) has no free general cot + service-animal bay left; next compatible site is Sonoma-Marin Fairgrounds (27.5 km).",
+    "shelter_code": "B",
+    "diverted_from_code": "D",
+    "nearest_distance_m": 23593.1
+   },
+   {
+    "needs": [
+     "general_cot",
+     "animal_bay"
+    ],
+    "case_ref": "H-07",
+    "held_for": [],
+    "distance_m": 19561.1,
+    "explanation": "",
+    "shelter_code": "D",
+    "diverted_from_code": null,
+    "nearest_distance_m": 19561.1
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-10",
+    "held_for": [],
+    "distance_m": 4012.9,
+    "explanation": "",
+    "shelter_code": "A",
+    "diverted_from_code": null,
+    "nearest_distance_m": 4012.9
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-11",
+    "held_for": [],
+    "distance_m": 4798.2,
+    "explanation": "",
+    "shelter_code": "C",
+    "diverted_from_code": null,
+    "nearest_distance_m": 4798.2
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-12",
+    "held_for": [],
+    "distance_m": 6210.1,
+    "explanation": "Santa Rosa Veterans Memorial Building (6.0 km) has no free general cot left; next compatible site is Finley Community Center (6.2 km).",
+    "shelter_code": "C",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 5989.1
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-13",
+    "held_for": [],
+    "distance_m": 8812.5,
+    "explanation": "Santa Rosa Veterans Memorial Building (7.4 km) has no free general cot left; next compatible site is Finley Community Center (8.8 km).",
+    "shelter_code": "C",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 7446
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-14",
+    "held_for": [],
+    "distance_m": 18915.3,
+    "explanation": "Santa Rosa Veterans Memorial Building (9.1 km) has no free general cot left; next compatible site is Callinan Sports Center (18.9 km).",
+    "shelter_code": "E",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 9085.6
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-15",
+    "held_for": [],
+    "distance_m": 9195.1,
+    "explanation": "Santa Rosa Veterans Memorial Building (6.1 km) has no free general cot left; next compatible site is Finley Community Center (9.2 km).",
+    "shelter_code": "C",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 6128
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-16",
+    "held_for": [],
+    "distance_m": 16223.2,
+    "explanation": "Santa Rosa Veterans Memorial Building (8.4 km) has no free general cot left; next compatible site is Callinan Sports Center (16.2 km).",
+    "shelter_code": "E",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 8373.6
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-17",
+    "held_for": [],
+    "distance_m": 18106,
+    "explanation": "Santa Rosa Veterans Memorial Building (9.0 km) has no free general cot left; next compatible site is Callinan Sports Center (18.1 km).",
+    "shelter_code": "E",
+    "diverted_from_code": "A",
+    "nearest_distance_m": 9042
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-18",
+    "held_for": [],
+    "distance_m": 4114.9,
+    "explanation": "",
+    "shelter_code": "A",
+    "diverted_from_code": null,
+    "nearest_distance_m": 4114.9
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-19",
+    "held_for": [],
+    "distance_m": 3950.7,
+    "explanation": "",
+    "shelter_code": "A",
+    "diverted_from_code": null,
+    "nearest_distance_m": 3950.7
+   },
+   {
+    "needs": [
+     "general_cot"
+    ],
+    "case_ref": "H-20",
+    "held_for": [],
+    "distance_m": 1202.8,
+    "explanation": "",
+    "shelter_code": "A",
+    "diverted_from_code": null,
+    "nearest_distance_m": 1202.8
+   }
+  ],
+  "upper_bound": 19,
+  "placed_count": 19,
+  "eligible_count": 20,
+  "greedy_baseline": {
+   "placed_count": 18,
+   "stranded_case_refs": [
+    "H-02",
+    "H-05"
+   ]
+  },
+  "excluded_shelters": [
+   {
+    "code": "F",
+    "name": "Rincon Valley Library",
+    "reason": "SHELTER_IN_HAZARD_BUFFER",
+    "hazard_distance_m": 0
+   }
+  ]
+ },
+ "hazard": {
+  "label": "Fountaingrove–Rincon Valley perimeter (drill)",
+  "geometry": {
+   "type": "Polygon",
+   "coordinates": [
+    [
+     [
+      -122.735,
+      38.515
+     ],
+     [
+      -122.66,
+      38.532
+     ],
+     [
+      -122.61,
+      38.498
+     ],
+     [
+      -122.64,
+      38.462
+     ],
+     [
+      -122.7,
+      38.458
+     ],
+     [
+      -122.74,
+      38.482
+     ],
+     [
+      -122.735,
+      38.515
+     ]
+    ]
+   ]
+  },
+  "buffer_meters": 1500,
+  "buffer_geometry": {
+   "type": "Polygon",
+   "coordinates": [
+    [
+     [
+      -122.752085,
+      38.516597
+     ],
+     [
+      -122.751367,
+      38.51917
+     ],
+     [
+      -122.750027,
+      38.521585
+     ],
+     [
+      -122.748117,
+      38.523749
+     ],
+     [
+      -122.745708,
+      38.525582
+     ],
+     [
+      -122.742893,
+      38.527012
+     ],
+     [
+      -122.739777,
+      38.527987
+     ],
+     [
+      -122.664765,
+      38.54499
+     ],
+     [
+      -122.661406,
+      38.545473
+     ],
+     [
+      -122.657991,
+      38.545426
+     ],
+     [
+      -122.654656,
+      38.54485
+     ],
+     [
+      -122.651531,
+      38.543768
+     ],
+     [
+      -122.648739,
+      38.542223
+     ],
+     [
+      -122.598738,
+      38.508218
+     ],
+     [
+      -122.596323,
+      38.506199
+     ],
+     [
+      -122.594483,
+      38.503836
+     ],
+     [
+      -122.593296,
+      38.501227
+     ],
+     [
+      -122.592809,
+      38.498483
+     ],
+     [
+      -122.593045,
+      38.495719
+     ],
+     [
+      -122.593993,
+      38.493051
+     ],
+     [
+      -122.595614,
+      38.49059
+     ],
+     [
+      -122.625618,
+      38.454594
+     ],
+     [
+      -122.627553,
+      38.452676
+     ],
+     [
+      -122.629896,
+      38.451063
+     ],
+     [
+      -122.63257,
+      38.44981
+     ],
+     [
+      -122.635488,
+      38.448956
+     ],
+     [
+      -122.638553,
+      38.44853
+     ],
+     [
+      -122.698542,
+      38.444531
+     ],
+     [
+      -122.701705,
+      38.444548
+     ],
+     [
+      -122.70481,
+      38.445022
+     ],
+     [
+      -122.707752,
+      38.445934
+     ],
+     [
+      -122.710432,
+      38.447255
+     ],
+     [
+      -122.750429,
+      38.471252
+     ],
+     [
+      -122.753023,
+      38.473171
+     ],
+     [
+      -122.755057,
+      38.47547
+     ],
+     [
+      -122.756446,
+      38.478048
+     ],
+     [
+      -122.757129,
+      38.480797
+     ],
+     [
+      -122.757078,
+      38.483597
+     ],
+     [
+      -122.752085,
+      38.516597
+     ]
+    ]
+   ]
+  }
+ },
+ "shelters": [
+  {
+   "lat": 38.4341348,
+   "lon": -122.7010868,
+   "code": "A",
+   "name": "Santa Rosa Veterans Memorial Building",
+   "status": "open",
+   "capacity": {
+    "ada_cot": 1,
+    "oxygen_bay": 1,
+    "general_cot": 4,
+    "dialysis_transfer": 1
+   },
+   "short_name": "Veterans Memorial",
+   "public_address": "1351 Maple Ave, Santa Rosa"
+  },
+  {
+   "lat": 38.2410967,
+   "lon": -122.6224694,
+   "code": "B",
+   "name": "Sonoma-Marin Fairgrounds",
+   "status": "open",
+   "capacity": {
+    "ada_cot": 1,
+    "animal_bay": 2,
+    "general_cot": 6
+   },
+   "short_name": "Sonoma-Marin Fairgrounds",
+   "public_address": "175 Fairgrounds Dr, Petaluma"
+  },
+  {
+   "lat": 38.4441739,
+   "lon": -122.7492265,
+   "code": "C",
+   "name": "Finley Community Center",
+   "status": "open",
+   "capacity": {
+    "oxygen_bay": 1,
+    "general_cot": 4
+   },
+   "short_name": "Finley Community Ctr",
+   "public_address": "2060 W College Ave, Santa Rosa"
+  },
+  {
+   "lat": 38.632956,
+   "lon": -122.8743244,
+   "code": "D",
+   "name": "Healdsburg Community Center",
+   "status": "open",
+   "capacity": {
+    "animal_bay": 1,
+    "general_cot": 4
+   },
+   "short_name": "Healdsburg Community Ctr",
+   "public_address": "1557 Healdsburg Ave, Healdsburg"
+  },
+  {
+   "lat": 38.3446125,
+   "lon": -122.6877288,
+   "code": "E",
+   "name": "Callinan Sports Center",
+   "status": "open",
+   "capacity": {
+    "ada_cot": 1,
+    "general_cot": 4,
+    "dialysis_transfer": 1
+   },
+   "short_name": "Callinan Sports Ctr",
+   "public_address": "5401 Snyder Ln, Rohnert Park"
+  },
+  {
+   "lat": 38.4791006,
+   "lon": -122.6613021,
+   "code": "F",
+   "name": "Rincon Valley Library",
+   "status": "open",
+   "capacity": {
+    "oxygen_bay": 1,
+    "general_cot": 6,
+    "dialysis_transfer": 1
+   },
+   "short_name": "Rincon Valley Library",
+   "public_address": "6959 Montecito Blvd, Santa Rosa"
+  }
+ ],
+ "households": [
+  {
+   "lat": 38.461,
+   "lon": -122.696,
+   "needs": [
+    "oxygen_bay"
+   ],
+   "case_ref": "H-01"
+  },
+  {
+   "lat": 38.5,
+   "lon": -122.69,
+   "needs": [
+    "oxygen_bay",
+    "ada_cot"
+   ],
+   "case_ref": "H-02"
+  },
+  {
+   "lat": 38.47,
+   "lon": -122.71,
+   "needs": [
+    "dialysis_transfer"
+   ],
+   "case_ref": "H-03"
+  },
+  {
+   "lat": 38.49,
+   "lon": -122.64,
+   "needs": [
+    "dialysis_transfer"
+   ],
+   "case_ref": "H-04"
+  },
+  {
+   "lat": 38.51,
+   "lon": -122.7,
+   "needs": [
+    "dialysis_transfer"
+   ],
+   "case_ref": "H-05"
+  },
+  {
+   "lat": 38.485,
+   "lon": -122.68,
+   "needs": [
+    "general_cot",
+    "animal_bay"
+   ],
+   "case_ref": "H-06"
+  },
+  {
+   "lat": 38.505,
+   "lon": -122.72,
+   "needs": [
+    "general_cot",
+    "animal_bay"
+   ],
+   "case_ref": "H-07"
+  },
+  {
+   "lat": 38.475,
+   "lon": -122.695,
+   "needs": [
+    "ada_cot"
+   ],
+   "case_ref": "H-08"
+  },
+  {
+   "lat": 38.495,
+   "lon": -122.66,
+   "needs": [
+    "ada_cot"
+   ],
+   "case_ref": "H-09"
+  },
+  {
+   "lat": 38.468,
+   "lon": -122.685,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-10"
+  },
+  {
+   "lat": 38.478,
+   "lon": -122.715,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-11"
+  },
+  {
+   "lat": 38.488,
+   "lon": -122.705,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-12"
+  },
+  {
+   "lat": 38.498,
+   "lon": -122.675,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-13"
+  },
+  {
+   "lat": 38.515,
+   "lon": -122.685,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-14"
+  },
+  {
+   "lat": 38.472,
+   "lon": -122.65,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-15"
+  },
+  {
+   "lat": 38.483,
+   "lon": -122.628,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-16"
+  },
+  {
+   "lat": 38.505,
+   "lon": -122.65,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-17"
+  },
+  {
+   "lat": 38.462,
+   "lon": -122.67,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-18"
+  },
+  {
+   "lat": 38.46,
+   "lon": -122.67,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-19"
+  },
+  {
+   "lat": 38.445,
+   "lon": -122.7,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-20"
+  },
+  {
+   "lat": 38.444,
+   "lon": -122.7,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-21"
+  },
+  {
+   "lat": 38.25,
+   "lon": -122.64,
+   "needs": [
+    "general_cot"
+   ],
+   "case_ref": "H-22"
+  },
+  {
+   "lat": 38.62,
+   "lon": -122.86,
+   "needs": [
+    "oxygen_bay"
+   ],
+   "case_ref": "H-23"
+  },
+  {
+   "lat": 38.293,
+   "lon": -122.458,
+   "needs": [
+    "ada_cot"
+   ],
+   "case_ref": "H-24"
+  }
+ ],
+ "fixture_version": "sonoma-2026-12-08"
+}

@@ -15,7 +15,7 @@
     "preview": "npm run preview -w @baymuster/local-backend",
     "build": "npm run build -w @baymuster/web",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm run test -w @baymuster/local-backend && npm run test -w @baymuster/web",
+    "test": "npm run test -w @baymuster/local-backend && npm run build && npm run test -w @baymuster/web",
     "replay:publish": "npm run replay:publish -w @baymuster/local-backend",
     "proof:export": "npm run proof:export -w @baymuster/local-backend"
   }
