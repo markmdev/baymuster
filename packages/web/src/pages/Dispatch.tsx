@@ -484,7 +484,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
             {siteList.filter((s) => s.rows.length).map((s) => (
               <div className="rv" key={s.shelter.code}><Square code={s.shelter.code} /><span>{s.shelter.name}</span><b>{s.rows.length}</b></div>
             ))}
-            {unplacedCount > 0 && <div className="warn"><Icon name="alert" /><span>{unplacedCount} household{unplacedCount > 1 ? 's stay' : ' stays'} on the decision list: {plan.unplaced.map((u) => u.ref).join(', ')}.</span></div>}
+            {unplacedCount > 0 && <div className="warn"><Icon name="alert" /><span>{unplacedCount} household{unplacedCount > 1 ? 's stay' : ' stays'} on the decision list: {plan.unplaced.map((u, i) => <span className="nw" key={u.ref}>{i > 0 && ', '}{u.ref}</span>)}.</span></div>}
             <div className="acts">
               <button className="btn sec" onClick={() => setReview(false)}>Back</button>
               <button className="btn pri" autoFocus onClick={() => void confirm()} disabled={busy !== null}>{busy ?? `Confirm dispatch · ${plan.placements.length}`}</button>
