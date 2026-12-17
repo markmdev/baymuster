@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-ssr/
+.amplify/
+.secrets/
+.env
+.env.*
+amplify.local.json
+*.log
+proof/
+test-results/
