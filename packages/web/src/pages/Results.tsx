@@ -1,6 +1,7 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import proof from '../data/proof.json';
-import { backendReady, ensureVisitor, failureText, persona, rpc } from '../backend.ts';
+import { backendReady, persona } from '../backend.ts';
+import { BackendError, failureText, rpc, startLiveDrill, type LiveDrill } from '../calls.ts';
 import { Band, Icon, ThemeButton, useTheme } from '../ui.tsx';
 
 const PERSONAS: Record<string, string> = {
@@ -45,15 +46,16 @@ function TwoBay() {
 function Measure() {
   const [state, setState] = useState<{ text: string; busy: boolean }>({ text: '', busy: false });
   const client = useMemo(() => (backendReady && typeof window !== 'undefined' ? persona('measure') : null), []);
+  const drillRef = useRef<LiveDrill | null>(null);
   const run = async () => {
-    setState({ text: 'Starting a throwaway drill…', busy: true });
+    setState({ text: drillRef.current ? 'Timing 10 previews…' : 'Starting a throwaway drill…', busy: true });
     try {
-      await ensureVisitor(client!);
-      const drill = await rpc(client!, 'start_live_drill');
+      const drill = (drillRef.current ??= await startLiveDrill(client!));
       const times: number[] = [];
       for (let i = 0; i < 10; i++) {
         const started = performance.now();
-        await rpc(client!, 'preview_dispatch_wave', { p_drill_id: drill.drill_id, p_hazard_id: drill.hazard_id });
+        const preview = await rpc(client!, 'preview_dispatch_wave', { p_drill_id: drill.drill_id, p_hazard_id: drill.hazard_id });
+        if (!preview.ok) throw new BackendError(preview.code, 200, `The planner refused the request: ${preview.code}`);
         times.push(performance.now() - started);
       }
       setState({ text: `From this browser, 10 previews: median ${percentile(times, 50).toFixed(0)} ms · slowest ${Math.max(...times).toFixed(0)} ms`, busy: false });
@@ -64,7 +66,7 @@ function Measure() {
   return (
     <div className="meas">
       <button className="btn sec" onClick={() => void run()} disabled={!client || state.busy}>Measure 10 previews now</button>
-      <output aria-live="polite">{client ? state.text : 'Needs the live backend.'}</output>
+      <output aria-live="polite">{client ? state.text : backendReady ? 'Enable JavaScript to time live previews.' : 'Needs the live backend.'}</output>
     </div>
   );
 }

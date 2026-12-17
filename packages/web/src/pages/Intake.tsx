@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { BackendError, backendReady, ensureVisitor, failureText, persona, rows, rpc } from '../backend.ts';
+import { backendReady, persona } from '../backend.ts';
+import { BackendError, ensureVisitor, failureText, rows, rpc } from '../calls.ts';
 import { KIND_ORDER, findToken, type Kind } from '../model.ts';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWhileVisible } from '../shared-hooks/useWhileVisible.ts';
@@ -7,7 +8,7 @@ import { Badge, Badges, Band, Icon, Markdown, ThemeButton, Token, useTheme } fro
 
 type Arrival = {
   assignment_id: string; intake_token: string; status: 'dispatched' | 'in_transit' | 'checked_in' | 'released';
-  required_equipment_tags: Kind[]; allocated_slot_labels: string[]; checked_in_at: string | null;
+  required_equipment_tags: Kind[]; allocated_slot_labels: string[]; checked_in_at: string | null; token_expires_at: string;
 };
 type Site = { code: string; name: string; public_address: string };
 type Brief = { title: string; version: number; body_markdown: string };
@@ -70,6 +71,7 @@ export function Intake() {
     setProblem(null);
     try {
       const result = await rpc(client!, fn, { p_drill_id: drillId, p_shelter_id: shelterId, p_intake_token: arrival.intake_token });
+      if (result.code === 'TOKEN_EXPIRED') throw new BackendError(result.code, 200, `#${arrival.intake_token} has expired and cannot be checked in. Release its bay so dispatch can place the household again.`);
       if (!result.ok) throw new BackendError(result.code, 200, `Not done: ${result.code}`);
       setFresh(fn === 'mark_intake_arrived' ? arrival.intake_token : null);
       await refresh();
@@ -103,6 +105,7 @@ export function Intake() {
 
   const row = (a: Arrival) => {
     const inside = a.status === 'checked_in';
+    const expired = !inside && Date.parse(a.token_expires_at) <= Date.now();
     const isFresh = fresh === a.intake_token;
     return (
       <article className={`arr${inside ? ' in' : ''}`} key={a.assignment_id} hidden={!shown.has(a.intake_token)}>
@@ -111,10 +114,10 @@ export function Intake() {
         <div className="stat">
           <i className={`lampi${isFresh ? ' fresh' : ''}`} />
           <span className="punch"><i className="on" /><i className={inside ? `on${isFresh ? ' fresh' : ''}` : ''} /></span>
-          {inside ? 'Arrived' : 'Expected'}
+          {inside ? 'Arrived' : expired ? 'Token expired' : 'Expected'}
         </div>
         <div className="act">
-          {inside
+          {inside || expired
             ? <button className="btn sec" disabled={pending !== null} onClick={() => void act(a, 'release_assignment')}>Release bay</button>
             : <button className="btn pri" disabled={pending !== null} onClick={() => void act(a, 'mark_intake_arrived')}>Mark arrived</button>}
         </div>

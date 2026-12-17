@@ -14,6 +14,8 @@ const REASONS: Record<string, string> = {
   SHELTER_CLOSED: 'Only compatible site is closed',
   SHELTER_IN_HAZARD_BUFFER: 'Only compatible site is inside the warning buffer',
   NO_COMPATIBLE_BUNDLE: 'No site offers this combination of equipment',
+  BAY_RELEASED: 'Bay released at the intake desk',
+  BAY_OPENED: 'A bay opened after this wave was confirmed',
 };
 
 export function reasonText(code: string): string {
@@ -50,6 +52,7 @@ export type Unplaced = { ref: string; needs: Kind[]; code: string; detail: strin
 export type Excluded = { code: string; reason: 'SHELTER_CLOSED' | 'SHELTER_IN_HAZARD_BUFFER'; meters: number };
 export type Hazard = { id: string | null; label: string; bufferMeters: number; ring: LonLat[]; buffer: LonLat[] };
 export type Plan = {
+  confirmed: boolean;
   eligible: number;
   placed: number;
   upper: number;
@@ -71,6 +74,7 @@ function shelterCodes(shelters: { id?: string; code: string }[]): Map<string, st
 
 function planFrom(plan: any, codeOf: (id: string | null) => string | null): Plan {
   return {
+    confirmed: false,
     eligible: plan.eligible_count,
     placed: plan.placed_count,
     upper: plan.upper_bound,
@@ -98,8 +102,40 @@ export function sceneFromReplay(replay: any): Scene {
   };
 }
 
+const HOLDS_A_BAY = new Set(['dispatched', 'in_transit', 'checked_in']);
+const byRef = (a: { ref: string }, b: { ref: string }) => a.ref.localeCompare(b.ref, 'en', { numeric: true });
+
+function confirmedPlan(snapshot: any, rest: Plan, codeOf: (id: string | null) => string | null): Plan {
+  const households = new Map<string, any>(snapshot.households.map((h: any) => [h.id, h]));
+  const held = snapshot.assignments.filter((a: any) => HOLDS_A_BAY.has(a.status));
+  const released = new Set<string>(snapshot.assignments.filter((a: any) => !HOLDS_A_BAY.has(a.status)).map((a: any) => a.household_id));
+  return {
+    ...rest,
+    confirmed: true,
+    eligible: rest.eligible + held.length,
+    placed: held.length,
+    upper: rest.upper + held.length,
+    greedy: null,
+    placements: held.map((a: any): Placement => {
+      const household = households.get(a.household_id);
+      return {
+        ref: household.case_ref, householdId: a.household_id, needs: household.needs, to: codeOf(a.shelter_id)!, meters: a.distance_m,
+        nearestMeters: a.nearest_distance_m, from: codeOf(a.diverted_from_shelter_id), heldFor: a.held_for, why: '', token: a.intake_token, raw: a,
+      };
+    }).sort(byRef),
+    unplaced: [
+      ...rest.unplaced,
+      ...rest.placements.map((p): Unplaced => (released.has(p.householdId!)
+        ? { ref: p.ref, needs: p.needs, code: 'BAY_RELEASED', detail: 'The intake desk released this household’s bay, so it is no longer part of the confirmed wave.' }
+        : { ref: p.ref, needs: p.needs, code: 'BAY_OPENED', detail: 'A released bay now fits this household. It was not part of the confirmed wave.' })),
+    ].sort(byRef),
+  };
+}
+
 export function sceneFromDrill(snapshot: any, plan: any): Scene {
   const codes = shelterCodes(snapshot.shelters);
+  const codeOf = (id: string | null) => (id ? codes.get(id) ?? null : null);
+  const proposed = planFrom(plan, codeOf);
   const count = (slots: { kind: Kind }[]) => {
     const out: Partial<Record<Kind, number>> = {};
     for (const slot of slots) out[slot.kind] = (out[slot.kind] ?? 0) + 1;
@@ -113,13 +149,9 @@ export function sceneFromDrill(snapshot: any, plan: any): Scene {
       id: s.id, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status,
       capacity: count(s.slots) })),
     households: snapshot.households.map((h: any): Household => ({ id: h.id, ref: h.case_ref, needs: h.needs, at: [h.lon, h.lat] })),
-    plan: planFrom(plan, (id) => (id ? codes.get(id) ?? null : null)),
+    // WHY: once a wave is confirmed the database's assignments are the plan, so a reload shows what was dispatched and not a fresh proposal.
+    plan: snapshot.assignments.some((a: any) => HOLDS_A_BAY.has(a.status)) ? confirmedPlan(snapshot, proposed, codeOf) : proposed,
   };
-}
-
-export function withTokens(scene: Scene, wave: { household_id: string; intake_token: string }[]): Scene {
-  const tokens = new Map(wave.map((a) => [a.household_id, a.intake_token]));
-  return { ...scene, plan: { ...scene.plan, placements: scene.plan.placements.map((p) => ({ ...p, token: tokens.get(p.householdId ?? '') ?? p.token })) } };
 }
 
 export type SiteState = { shelter: Shelter; state: 'open' | 'closed' | 'buffer'; meters: number; rows: Placement[];

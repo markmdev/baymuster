@@ -1,18 +1,18 @@
 import { useMemo, useState } from 'react';
 import replayData from '../data/replay.json';
-import { BackendError, backendReady, ensureVisitor, failureText, isSignedIn, newKey, persona, rpc } from '../backend.ts';
+import { backendReady, persona } from '../backend.ts';
+import { BackendError, failureText, isSignedIn, newKey, rpc, startLiveDrill } from '../calls.ts';
 import { closeRing } from '../geo.ts';
 import { MapSheet } from '../MapSheet.tsx';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWindowKeys } from '../shared-hooks/useWindowKeys.ts';
 import {
-  FILTERS, KINDS, PRIORITY_ORDERS, diffPlans, km, matchesFilter, reasonText, scarcity, sceneFromDrill, sceneFromReplay, searchCommands, sites, withTokens,
-  type Command, type Filter, type LonLat, type Plan, type PlanDiff, type Scene,
+  FILTERS, KINDS, PRIORITY_ORDERS, diffPlans, km, matchesFilter, reasonText, scarcity, sceneFromDrill, sceneFromReplay, searchCommands, sites,
+  type Command, type Filter, type LonLat, type PlanDiff, type Scene,
 } from '../model.ts';
 import { Badges, Band, Icon, Markdown, O2, Square, ThemeButton, Token, useTheme } from '../ui.tsx';
 
 const replayScene = sceneFromReplay(replayData);
-const STORE = 'baymuster.dispatch.drill';
 const PRESET_NAMES: Record<string, string> = { initial: 'Initial', wind_shift_south: 'Wind shift south' };
 const REFUSALS: Record<string, string> = {
   INVALID_POLYGON: 'Not applied: the outline crosses itself.',
@@ -23,7 +23,6 @@ const REFUSALS: Record<string, string> = {
 type Preset = { key: string; label: string; ring: LonLat[] };
 type Live = { drillId: string; snapshot: any; scene: Scene };
 type Handoff = { label: string; href: string; args: Record<string, unknown>; path: string; idKey: string; id: string };
-type Stored = { drillId: string; plan?: Plan };
 
 const sameRing = (a: LonLat[], b: LonLat[]) => a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-6 && Math.abs(p[1] - b[i][1]) < 1e-6);
 const hazardTitle = (label: string) => label.replace(/ \(drill\)$/, '');
@@ -40,7 +39,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const [review, setReview] = useState(false);
-  const [handoffs, setHandoffs] = useState<Handoff[] | null>(null);
+  const [handoffs, setHandoffs] = useState<Handoff[]>([]);
   const [editing, setEditing] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [perimeterNote, setPerimeterNote] = useState<{ text: string; bad: boolean } | null>(null);
@@ -51,7 +50,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
 
   const scene = live?.scene ?? replayScene;
   const plan = scene.plan;
-  const confirmed = handoffs !== null;
+  const confirmed = plan.confirmed;
   const locked = confirmed || busy !== null;
   const siteList = sites(scene);
   const scarce = scarcity(scene);
@@ -61,7 +60,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
 
   async function load(drillId: string, orderId = priority): Promise<Live> {
     const snapshot = await rpc(client!, 'drill_snapshot', { p_drill_id: drillId });
-    if (!snapshot.drill) throw new BackendError('DRILL_GONE', 404, 'That drill has expired.');
+    if (!snapshot.drill) throw new BackendError('DRILL_GONE', 404, 'That drill has expired or was started by another visitor. Start a new one.');
     const preview = await rpc(client!, 'preview_dispatch_wave', {
       p_drill_id: drillId, p_hazard_id: snapshot.hazard.id, p_priority_order: PRIORITY_ORDERS.find((p) => p.id === orderId)!.order });
     if (!preview.ok) throw new BackendError(preview.code, 200, `The planner refused the request: ${preview.code}`);
@@ -81,14 +80,11 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   }
 
   const start = () => run('Starting your drill', async () => {
-    await ensureVisitor(client!);
-    const started = await rpc(client!, 'start_live_drill');
-    if (!started.ok) throw new BackendError(started.code, 200, `The drill could not start: ${started.code}`);
+    const started = await startLiveDrill(client!);
     const next = await load(started.drill_id, PRIORITY_ORDERS[0].id);
-    localStorage.setItem(STORE, JSON.stringify({ drillId: next.drillId } satisfies Stored));
     history.replaceState(null, '', `#drill=${next.drillId}`);
     setPriority(PRIORITY_ORDERS[0].id);
-    setHandoffs(null);
+    setHandoffs([]);
     setDiff(null);
     setFilter(null);
     setEditing(false);
@@ -151,9 +147,9 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   }
 
   const refreshInvite = (index: number) => {
-    const h = handoffs![index];
+    const h = handoffs[index];
     // WHY: an invite works once, so the link is replaced the moment it is opened and the next click gets a fresh one.
-    void inviteLink(live!.drillId, h).then((href) => setHandoffs((list) => list && list.map((x, i) => (i === index ? { ...x, href } : x))), (e) => setError(failureText(e)));
+    void inviteLink(live!.drillId, h).then((href) => setHandoffs((list) => list.map((x, i) => (i === index ? { ...x, href } : x))), (e) => setError(failureText(e)));
   };
 
   const confirm = () => run('Confirming the wave', async () => {
@@ -170,8 +166,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
         ? 'The drill changed after this plan was built. Nothing was committed. Review the fresh plan below.'
         : `Nothing was committed: ${wave.code}. The plan below is fresh.`);
     }
-    const next: Live = { ...current, scene: withTokens(current.scene, wave.assignments) };
-    localStorage.setItem(STORE, JSON.stringify({ drillId: next.drillId, plan: next.scene.plan } satisfies Stored));
+    const next = await load(current.drillId);
     setEditing(false);
     setDiff(null);
     setLive(next);
@@ -186,13 +181,14 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
         history.replaceState(null, '', location.pathname);
         return;
       }
-      const stored = JSON.parse(localStorage.getItem(STORE) ?? 'null') as Stored | null;
-      let next = await load(drillId);
-      if (stored?.drillId === drillId && stored.plan) {
-        next = { ...next, scene: { ...next.scene, plan: stored.plan } };
-        setHandoffs(await invitesFor(next));
+      try {
+        const next = await load(drillId);
+        if (next.scene.plan.confirmed) setHandoffs(await invitesFor(next));
+        setLive(next);
+      } catch (e) {
+        if (e instanceof BackendError && e.code === 'DRILL_GONE') history.replaceState(null, '', location.pathname);
+        throw e;
       }
-      setLive(next);
     });
   });
 
@@ -349,7 +345,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
               <section className="hand">
                 <h3><Icon name="check" size={16} />Wave confirmed · {plan.placed} placements</h3>
                 <p>Bays are locked in the database. Each shelter gets tokens and equipment only. Each link opens a separate sign-in in a new tab.</p>
-                {handoffs!.map((h, i) => (
+                {handoffs.map((h, i) => (
                   <a key={h.label} className="btn sec" href={h.href} target="_blank" rel="noopener" onClick={() => refreshInvite(i)}>{h.label} <Icon name="ext" /></a>
                 ))}
                 <div className="row2">
@@ -392,7 +388,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
                     <span className="kmv">{km(mv.meters)}</span>
                   </div>
                 ))}
-                <p className="fine">Nearest-first gives {[...new Set(scarce.moves.map((mv) => mv.from))].join(' and ')}&rsquo;s scarce bays to the closest households and strands {scarce.holders.map((h) => h.ref).join(', ')}.</p>
+                {scarce.holders.length > 0 && <p className="fine">Nearest-first gives {[...new Set(scarce.moves.map((mv) => mv.from))].join(' and ')}&rsquo;s scarce bays to the closest households and strands {scarce.holders.map((h) => h.ref).join(', ')}.</p>}
               </section>
             )}
           </div>

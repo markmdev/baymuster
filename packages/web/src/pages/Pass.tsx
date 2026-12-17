@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { BackendError, backendReady, ensureVisitor, failureText, persona, rpc } from '../backend.ts';
+import { backendReady, persona } from '../backend.ts';
+import { BackendError, ensureVisitor, failureText, rpc } from '../calls.ts';
 import { KINDS, km, type Kind } from '../model.ts';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWhileVisible } from '../shared-hooks/useWhileVisible.ts';
@@ -10,7 +11,7 @@ type PassData = {
   needs: Kind[];
   notice: { title: string; body_markdown: string } | null;
   placement: null | {
-    status: string; intake_token: string; distance_m: number; perimeter_clearance_m: number; outside_warning_area: boolean; shelter_status: string;
+    status: string; intake_token: string; token_expires_at: string; distance_m: number; perimeter_clearance_m: number; outside_warning_area: boolean; shelter_status: string;
     shelter: { code: string; name: string; public_address: string };
     prepared: { kind: Kind; label: string; held: boolean }[];
   };
@@ -83,6 +84,8 @@ export function Pass() {
   const p = pass.placement;
   const inside = p?.status === 'checked_in';
   const released = p?.status === 'released';
+  const closed = p ? p.shelter_status !== 'open' : false;
+  const expired = p ? !inside && !released && Date.parse(p.token_expires_at) <= Date.now() : false;
   return (
     <div className="app">
       <Band mode="Boarding pass" />
@@ -96,9 +99,11 @@ export function Pass() {
             <p className="addr">{p.shelter.public_address}</p>
             <div className="facts">
               <div><b>{km(p.distance_m)}</b><span>straight line</span></div>
-              {p.outside_warning_area
-                ? <div><b>Outside the warning area</b><span>{km(p.perimeter_clearance_m)} from the fire perimeter</span></div>
-                : <div className="warnf"><b>Site is being reassigned</b><span>The fire moved. Wait for a new pass.</span></div>}
+              {closed
+                ? <div className="warnf"><b>This shelter has closed</b><span>Do not travel there. Wait for a new pass.</span></div>
+                : p.outside_warning_area
+                  ? <div><b>Outside the warning area</b><span>{km(p.perimeter_clearance_m)} from the fire perimeter</span></div>
+                  : <div className="warnf"><b>Site is being reassigned</b><span>The fire moved. Wait for a new pass.</span></div>}
             </div>
             <p className="cap k">Being prepared for you</p>
             <ul className="prep">
@@ -116,8 +121,8 @@ export function Pass() {
               <div>
                 <p className="cap">Show this at intake</p>
                 <Token value={p.intake_token} />
-                <span className={`st${inside ? ' in' : released ? ' off' : ''}`}>
-                  {inside ? <><Icon name="check" size={15} />Checked in</> : released ? 'Bay released' : <><Icon name="clock" size={15} />Bay held for you</>}
+                <span className={`st${inside ? ' in' : released || expired ? ' off' : ''}`}>
+                  {inside ? <><Icon name="check" size={15} />Checked in</> : released ? 'Bay released' : expired ? 'Token expired' : <><Icon name="clock" size={15} />Bay held for you</>}
                 </span>
               </div>
             </div>

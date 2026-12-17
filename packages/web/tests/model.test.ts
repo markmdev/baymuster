@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { closeRing, COUNTY_VIEW, fitProjection, focusBounds, graticule, mapModel, ringAreaKm2, scaleRing } from '../src/geo.ts';
 import {
-  diffPlans, findToken, FILTERS, km, matchesFilter, reasonText, scarcity, sceneFromReplay, searchCommands, sites, tokenParts, type Plan,
+  diffPlans, findToken, FILTERS, km, matchesFilter, reasonText, scarcity, sceneFromDrill, sceneFromReplay, searchCommands, sites, tokenParts, type Plan,
 } from '../src/model.ts';
 
 const replay = JSON.parse(readFileSync(new URL('../src/data/replay.json', import.meta.url), 'utf8'));
@@ -115,4 +115,37 @@ test('perimeter helpers: area, scaling about the centre, closed six-decimal ring
   assert.ok(closed.flat().every((n) => Number(n.toFixed(6)) === n));
   const lines = graticule(COUNTY_VIEW, 0.1);
   assert.ok(lines.lats.some((l) => /38°30′?'?N/.test(l.label)), lines.lats.map((l) => l.label).join(' '));
+});
+
+test('a drill with a confirmed wave is drawn from its stored assignments, not from a fresh proposal', () => {
+  const ring = { coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]] };
+  const household = (id: string, case_ref: string, needs: string[]) => ({ id, case_ref, needs, lon: 0, lat: 0 });
+  const shelter = (id: string, code: string) => ({ id, code, name: `Site ${code}`, short_name: code, public_address: 'x, Town', status: 'open', lon: 0, lat: 0, slots: [{ kind: 'oxygen_bay' }] });
+  const stored = (household_id: string, shelter_id: string, status: string, more = {}) => ({
+    household_id, shelter_id, status, intake_token: `BM-${household_id.toUpperCase()}000`, distance_m: 7000, nearest_distance_m: 7000, diverted_from_shelter_id: null, held_for: [], ...more });
+  const snapshot = {
+    drill: { fixture_version: 'test' }, hazard: { id: 'z', label: 'Fire', buffer_meters: 1500, geometry: ring, buffer_geometry: ring },
+    shelters: [shelter('sa', 'A'), shelter('sb', 'B')],
+    households: [household('h1', 'H-01', ['oxygen_bay']), household('h2', 'H-02', ['oxygen_bay', 'ada_cot']), household('h3', 'H-03', ['general_cot']), household('h5', 'H-05', ['dialysis_transfer'])],
+    assignments: [
+      stored('h2', 'sa', 'checked_in'),
+      stored('h1', 'sb', 'dispatched', { distance_m: 5000, nearest_distance_m: 3000, diverted_from_shelter_id: 'sa', held_for: ['H-02'] }),
+      stored('h3', 'sa', 'released'),
+    ],
+  };
+  const rest = {
+    eligible_count: 2, placed_count: 1, upper_bound: 1, state_version: 4, already_placed_count: 2, excluded_shelters: [],
+    assignments: [{ household_id: 'h3', case_ref: 'H-03', needs: ['general_cot'], shelter_code: 'A', distance_m: 100, nearest_distance_m: 100, held_for: [] }],
+    unplaced: [{ case_ref: 'H-05', needs: ['dialysis_transfer'], reason_code: 'CAPACITY_EXHAUSTED:dialysis_transfer', detail: '' }],
+  };
+  const { plan } = sceneFromDrill(snapshot, rest);
+  assert.equal(plan.confirmed, true);
+  assert.deepEqual([plan.placed, plan.eligible, plan.upper], [2, 4, 3]);
+  assert.deepEqual(plan.placements.map((p) => [p.ref, p.to, p.from, p.token, p.heldFor, p.nearestMeters]),
+    [['H-01', 'B', 'A', 'BM-H1000', ['H-02'], 3000], ['H-02', 'A', null, 'BM-H2000', [], 7000]]);
+  assert.deepEqual(plan.unplaced.map((u) => [u.ref, u.code]), [['H-03', 'BAY_RELEASED'], ['H-05', 'CAPACITY_EXHAUSTED:dialysis_transfer']]);
+  assert.equal(reasonText('BAY_RELEASED'), 'Bay released at the intake desk');
+
+  const before = sceneFromDrill({ ...snapshot, assignments: [] }, rest).plan;
+  assert.deepEqual([before.confirmed, before.placed, before.placements.map((p) => p.token)], [false, 1, [null]]);
 });
