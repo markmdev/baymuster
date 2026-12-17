@@ -36,6 +36,7 @@ declare
   v_constraint text;
   v_bumped bigint;
   v_diverted uuid;
+  v_held_for text[];
 begin
   perform private.require_lead(p_drill_id);
   if p_idempotency_key is null or char_length(p_idempotency_key) not between 8 and 80 then
@@ -70,6 +71,17 @@ begin
     if v_household.id is null or v_shelter.id is null then
       return jsonb_build_object('ok', false, 'code', 'INVALID_PLAN', 'detail', 'Unknown household or shelter for this drill.');
     end if;
+    v_diverted := nullif(v_item ->> 'diverted_from_shelter_id', '')::uuid;
+    if v_diverted is not null and not exists (select 1 from public.shelters where drill_id = p_drill_id and id = v_diverted) then
+      return jsonb_build_object('ok', false, 'code', 'INVALID_PLAN', 'detail', 'Unknown diverted-from shelter for this drill.');
+    end if;
+    if jsonb_typeof(coalesce(v_item -> 'held_for', '[]')) <> 'array' or exists (
+      select 1 from jsonb_array_elements_text(coalesce(v_item -> 'held_for', '[]')) r(case_ref)
+       where v_diverted is null
+          or not exists (select 1 from public.household_registry h where h.drill_id = p_drill_id and h.case_ref = r.case_ref)
+    ) then
+      return jsonb_build_object('ok', false, 'code', 'INVALID_PLAN', 'detail', 'A bay is held only for a household of this drill, by a diverted placement.');
+    end if;
     if not st_dwithin(v_household.geog, v_hz.geog, v_hz.buffer_meters) then
       return jsonb_build_object('ok', false, 'code', 'HOUSEHOLD_NOT_IN_HAZARD_AREA', 'household_id', v_household.id);
     end if;
@@ -100,12 +112,14 @@ begin
       v_current := v_item ->> 'household_id';
       select * into v_household from public.household_registry where drill_id = p_drill_id and id = v_current::uuid;
       select * into v_shelter from public.shelters where drill_id = p_drill_id and id = (v_item ->> 'shelter_id')::uuid;
-      v_diverted := nullif(v_item ->> 'diverted_from_shelter_id', '')::uuid;
+      v_diverted := nullif(nullif(v_item ->> 'diverted_from_shelter_id', '')::uuid, v_shelter.id);
+      select coalesce(array_agg(distinct r.case_ref order by r.case_ref), '{}') into v_held_for
+        from jsonb_array_elements_text(coalesce(v_item -> 'held_for', '[]')) r(case_ref)
+       where v_diverted is not null;
       insert into public.dispatch_assignments (drill_id, wave_id, household_id, shelter_id, intake_token,
-        distance_meters, diverted_from_shelter_id, explanation)
+        distance_meters, diverted_from_shelter_id, held_for, explanation)
       values (p_drill_id, v_wave_id, v_household.id, v_shelter.id, private.new_intake_token(),
-        st_distance(v_household.geog, v_shelter.geog),
-        case when v_diverted is distinct from v_shelter.id then v_diverted end,
+        st_distance(v_household.geog, v_shelter.geog), v_diverted, v_held_for,
         left(coalesce(v_item ->> 'explanation', ''), 400))
       returning id into v_assignment_id;
       insert into public.resource_reservations (drill_id, assignment_id, resource_slot_id)
@@ -180,16 +194,21 @@ language plpgsql volatile security definer set search_path = pg_catalog, public,
 as $$
 declare
   v_id uuid;
+  v_expires timestamptz;
 begin
   perform private.require_intake_access(p_drill_id, p_shelter_id);
-  update public.dispatch_assignments
-     set status = 'checked_in', checked_in_at = now()
+  select id, token_expires_at into v_id, v_expires
+    from public.dispatch_assignments
    where drill_id = p_drill_id and shelter_id = p_shelter_id and intake_token = p_intake_token
      and status in ('dispatched', 'in_transit')
-  returning id into v_id;
+     for update;
   if v_id is null then
     return jsonb_build_object('ok', false, 'code', 'TOKEN_NOT_EXPECTED_HERE');
   end if;
+  if v_expires <= now() then
+    return jsonb_build_object('ok', false, 'code', 'TOKEN_EXPIRED');
+  end if;
+  update public.dispatch_assignments set status = 'checked_in', checked_in_at = now() where id = v_id;
   return jsonb_build_object('ok', true, 'assignment_id', v_id, 'status', 'checked_in');
 end;
 $$;
@@ -282,7 +301,11 @@ as $$
     'assignments', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'household_id', a.household_id,
         'shelter_id', a.shelter_id, 'intake_token', a.intake_token, 'status', a.status,
         'distance_m', round(a.distance_meters::numeric, 1), 'diverted_from_shelter_id', a.diverted_from_shelter_id,
-        'checked_in_at', a.checked_in_at) order by a.created_at)
+        'nearest_distance_m', (select round(st_distance(h.geog, s.geog)::numeric, 1)
+          from public.household_registry h, public.shelters s
+          where h.id = a.household_id and s.id = coalesce(a.diverted_from_shelter_id, a.shelter_id)),
+        'held_for', a.held_for,
+        'checked_in_at', a.checked_in_at) order by a.created_at, a.intake_token)
       from public.dispatch_assignments a where a.drill_id = p_drill_id), '[]'),
     'briefs', coalesce((select jsonb_agg(jsonb_build_object('id', b.id, 'audience', b.audience, 'shelter_id', b.shelter_id,
         'version', b.version, 'title', b.title, 'body_markdown', b.body_markdown) order by b.audience, b.title)

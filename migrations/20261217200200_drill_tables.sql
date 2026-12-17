@@ -74,6 +74,8 @@ create table public.drill_memberships (
 );
 create index drill_memberships_user_drill_idx on public.drill_memberships (user_id, drill_id);
 create index drill_memberships_drill_user_idx on public.drill_memberships (drill_id, user_id);
+create index drill_memberships_shelter_idx on public.drill_memberships (drill_id, shelter_id);
+create index drill_memberships_household_idx on public.drill_memberships (drill_id, household_id);
 
 create table public.drill_invites (
   id uuid primary key default gen_random_uuid(),
@@ -92,7 +94,10 @@ create table public.drill_invites (
   foreign key (drill_id, shelter_id) references public.shelters (drill_id, id) on delete cascade,
   foreign key (drill_id, household_id) references public.household_registry (drill_id, id) on delete cascade
 );
-create index drill_invites_drill_idx on public.drill_invites (drill_id);
+create index drill_invites_shelter_idx on public.drill_invites (drill_id, shelter_id);
+create index drill_invites_household_idx on public.drill_invites (drill_id, household_id);
+create index drill_invites_created_by_idx on public.drill_invites (created_by);
+create index drill_invites_used_by_idx on public.drill_invites (used_by);
 
 create table public.hazard_zones (
   id uuid primary key default gen_random_uuid(),
@@ -123,6 +128,8 @@ create table public.dispatch_waves (
   unique (drill_id, idempotency_key),
   foreign key (drill_id, hazard_id) references public.hazard_zones (drill_id, id) on delete cascade
 );
+create index dispatch_waves_hazard_idx on public.dispatch_waves (drill_id, hazard_id);
+create index dispatch_waves_created_by_idx on public.dispatch_waves (created_by);
 
 create table public.dispatch_assignments (
   id uuid primary key default gen_random_uuid(),
@@ -134,6 +141,7 @@ create table public.dispatch_assignments (
   token_expires_at timestamptz not null default now() + interval '12 hours',
   distance_meters double precision not null check (distance_meters >= 0),
   diverted_from_shelter_id uuid,
+  held_for text[] not null default '{}',
   explanation text not null default '' check (char_length(explanation) <= 400),
   status text not null default 'dispatched' check (status in ('dispatched', 'in_transit', 'checked_in', 'transferred', 'released')),
   checked_in_at timestamptz,
@@ -150,6 +158,9 @@ create table public.dispatch_assignments (
 create unique index uq_active_household_placement on public.dispatch_assignments (drill_id, household_id)
   where status in ('dispatched', 'in_transit', 'checked_in');
 create index dispatch_assignments_shelter_idx on public.dispatch_assignments (drill_id, shelter_id, status);
+create index dispatch_assignments_household_idx on public.dispatch_assignments (drill_id, household_id);
+create index dispatch_assignments_wave_idx on public.dispatch_assignments (drill_id, wave_id);
+create index dispatch_assignments_diverted_from_idx on public.dispatch_assignments (drill_id, diverted_from_shelter_id);
 
 create table public.resource_reservations (
   id uuid primary key default gen_random_uuid(),
@@ -169,6 +180,7 @@ create table public.resource_reservations (
   ) where (released_at is null)
 );
 create index resource_reservations_assignment_idx on public.resource_reservations (drill_id, assignment_id);
+create index resource_reservations_slot_idx on public.resource_reservations (drill_id, resource_slot_id);
 
 create table public.incident_briefs (
   id uuid primary key default gen_random_uuid(),
@@ -183,7 +195,7 @@ create table public.incident_briefs (
   check ((audience = 'shelter_specific') = (shelter_id is not null)),
   foreign key (drill_id, shelter_id) references public.shelters (drill_id, id) on delete cascade
 );
-create index incident_briefs_drill_idx on public.incident_briefs (drill_id, audience, shelter_id);
+create index incident_briefs_shelter_idx on public.incident_briefs (drill_id, shelter_id, audience);
 
 create table public.replay_snapshots (
   id uuid primary key default gen_random_uuid(),

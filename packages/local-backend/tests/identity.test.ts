@@ -149,6 +149,32 @@ test('negative controls: across drills, shelters, residents and anon', async () 
   note('database', 'state after all negative controls', 'unchanged', 'unchanged');
 });
 
+test('an invite for a second site is refused unspent, and an expired drill accepts none', async () => {
+  const { d1 } = w;
+  const invite = async (drill: typeof d1, code: string) =>
+    (await stack.rpc(drill.lead, 'create_drill_invite', { p_drill_id: drill.drillId, p_role: 'shelter_supervisor', p_shelter_id: drill.shelters[code] })).body.token as string;
+  const accept = async (who: string, token: string) => (await stack.rpc(who, 'accept_drill_invite', { p_token: token })).body;
+  const first = await stack.session(), second = await stack.session();
+
+  assert.equal((await accept(first, await invite(d1, 'C'))).ok, true);
+  const forD = await invite(d1, 'D');
+  assert.deepEqual(await accept(first, forD), { ok: false, code: 'ROLE_ALREADY_ASSIGNED' });
+  assert.equal((await stack.rpc(first, 'list_shelter_intake', { p_drill_id: d1.drillId, p_shelter_id: d1.shelters.D })).status, 403);
+  assert.equal((await stack.rpc(first, 'list_shelter_intake', { p_drill_id: d1.drillId, p_shelter_id: d1.shelters.C })).status, 200);
+  const taken = await accept(second, forD);
+  assert.deepEqual([taken.ok, taken.shelter_id], [true, d1.shelters.D], 'the refused invite is still good for someone else');
+  assert.equal((await accept(first, await invite(d1, 'C'))).ok, true, 'a second link to the same desk opens it again');
+
+  const d3 = await startDrill(stack);
+  const stale = await invite(d3, 'A');
+  await stack.admin.query(`update public.drills set expires_at = now() - interval '1 minute' where id = $1`, [d3.drillId]);
+  assert.deepEqual(await accept(second, stale), { ok: false, code: 'INVITE_INVALID_OR_USED' });
+  const { rows } = await stack.admin.query(
+    `select (select count(*) from public.drill_invites where drill_id = $1 and used_at is not null)::int as spent,
+            (select count(*) from public.drill_memberships where drill_id = $1 and role <> 'dispatch_lead')::int as joined`, [d3.drillId]);
+  assert.deepEqual(rows[0], { spent: 0, joined: 0 });
+});
+
 test('session responses are private and no-store, so a volunteer never gets a dispatcher\'s cached bytes', async () => {
   const url = `${stack.base}/rest/household_registry?drill_id=eq.${w.d1.drillId}`;
   const lead = await fetch(url, { headers: { apikey: KEY, authorization: `Bearer ${w.d1.lead}` } });

@@ -166,6 +166,38 @@ test('a checked-in household past its window keeps its bays until an explicit re
   recordProof('overdue_hold', { while_overdue: blocked.body.code, released_slots: released.body.slots_released, after_release: 'ok' });
 });
 
+test('an expired check-in token is refused, while a resident already checked in keeps the bay until release', async () => {
+  const d = await startDrill(stack);
+  const plan = await preview(d);
+  const placed = await confirm(d, plan.state_version, 'expired-0001', [byCase(plan)['H-02'], byCase(plan)['H-10']]);
+  const token = (caseRef: string) => placed.body.assignments.find((a: any) => a.household_id === d.households[caseRef]).intake_token;
+  const arrive = (caseRef: string) => stack.rpc(d.lead, 'mark_intake_arrived', { p_drill_id: d.drillId, p_shelter_id: d.shelters.A, p_intake_token: token(caseRef) });
+  assert.equal((await arrive('H-02')).body.ok, true);
+  await stack.admin.query(`update public.dispatch_assignments set token_expires_at = now() - interval '2 hours' where drill_id = $1`, [d.drillId]);
+
+  const late = await arrive('H-10');
+  assert.equal(late.status, 200);
+  assert.deepEqual(late.body, { ok: false, code: 'TOKEN_EXPIRED' });
+  const { rows } = await stack.admin.query(
+    `select h.case_ref, a.status, (select count(*) from public.resource_reservations r where r.assignment_id = a.id and r.released_at is null)::int as held
+       from public.dispatch_assignments a join public.household_registry h on h.id = a.household_id where a.drill_id = $1 order by 1`, [d.drillId]);
+  assert.deepEqual(rows, [{ case_ref: 'H-02', status: 'checked_in', held: 2 }, { case_ref: 'H-10', status: 'dispatched', held: 1 }]);
+
+  const released = await stack.rpc(d.lead, 'release_assignment', { p_drill_id: d.drillId, p_shelter_id: d.shelters.A, p_intake_token: token('H-10') });
+  assert.equal(released.body.slots_released, 1, 'the desk can still free the bay of a household that never arrived');
+  recordProof('expired_token', { unarrived: late.body.code, checked_in_bays_still_held: rows[0].held, released_after_expiry: released.body.slots_released });
+});
+
+test('10 concurrent starts by one visitor stop at the five-drill cap', async () => {
+  const visitor = await stack.signUp();
+  const results = await Promise.all(Array.from({ length: 10 }, () => stack.rpc(visitor.token, 'start_live_drill')));
+  const created = results.filter((r) => r.body.ok).length;
+  const refused = results.filter((r) => r.body.code === 'DRILL_LIMIT').length;
+  const { rows } = await stack.admin.query(`select count(*)::int n from public.drills where created_by = $1`, [visitor.userId]);
+  assert.deepEqual({ created, refused, rows: rows[0].n }, { created: 5, refused: 5, rows: 5 });
+  recordProof('drill_cap_race', { concurrent_starts: results.length, created, refused });
+});
+
 test('replaying a committed wave with the same idempotency key returns it and writes nothing', async () => {
   const d = await startDrill(stack);
   const plan = await preview(d);

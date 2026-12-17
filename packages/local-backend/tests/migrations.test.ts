@@ -25,8 +25,10 @@ test('the chain runs on PostgreSQL 17 with PostGIS and btree_gist in the extensi
   assert.deepEqual(ext.map((e) => [e.extname, e.nspname]), [['btree_gist', 'extensions'], ['postgis', 'extensions']]);
   const [{ version }] = await q(`select version()`);
   const [{ postgis }] = await q(`select extensions.postgis_full_version() as postgis`);
+  const part = (name: string) => new RegExp(`${name}="([^" ]+)`).exec(postgis)?.[1];
   recordProof('platform', {
-    postgres: version, postgis_full: postgis, extensions: Object.fromEntries(ext.map((e) => [e.extname, e.extversion])),
+    postgres: version.split(' on ')[0], postgis_full: `PostGIS ${part('POSTGIS')} · GEOS ${part('GEOS')} · PROJ ${part('PROJ')}`,
+    extensions: Object.fromEntries(ext.map((e) => [e.extname, e.extversion])),
     migrations: stack.migrations.map((m) => `${m.name} ${m.checksum.slice(0, 12)}`),
   });
 });
@@ -41,6 +43,15 @@ test('every public table has RLS on and no policy is USING (true)', async () => 
   assert.deepEqual(off, []);
   const open = await q(`select tablename, policyname from pg_policies where schemaname = 'public' and (qual = 'true' or with_check = 'true')`);
   assert.deepEqual(open, []);
+});
+
+test('every foreign key leads a whole-table index, as the hosted database lint asks', async () => {
+  const bare = await q(`select c.conrelid::regclass::text || ' ' || pg_get_constraintdef(c.oid) as fk from pg_constraint c
+    where c.contype = 'f' and c.connamespace = 'public'::regnamespace and not exists (
+      select 1 from pg_index i where i.indrelid = c.conrelid and i.indpred is null
+        and (i.indkey::int2[])[0:cardinality(c.conkey) - 1] @> c.conkey and c.conkey @> (i.indkey::int2[])[0:cardinality(c.conkey) - 1])
+    order by 1`);
+  assert.deepEqual(bare.map((r) => r.fk), []);
 });
 
 test('anon reaches only the published replay table and no function', async () => {

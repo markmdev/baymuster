@@ -257,6 +257,13 @@ test('confirm refuses closed sites, hazard-buffer sites and incomplete bundles w
   assert.equal(partial.body.code, 'INCOMPLETE_BUNDLE');
   const outside = await confirm([{ household_id: d.households['H-21'], shelter_id: d.shelters.A, slot_ids: [byCase(plan)['H-10'].slot_ids[0]] }], 'refuse-outside');
   assert.equal(outside.body.code, 'HOUSEHOLD_NOT_IN_HAZARD_AREA');
+  const elsewhere = await startDrill(stack);
+  const h01 = byCase(plan)['H-01'];
+  const foreign = await confirm([{ ...h01, diverted_from_shelter_id: elsewhere.shelters.A }], 'refuse-foreign-site');
+  assert.equal(foreign.status, 200);
+  assert.equal(foreign.body.code, 'INVALID_PLAN', 'a diverted-from site of another drill is a typed refusal, not a write conflict');
+  assert.equal((await confirm([{ ...h01, held_for: ['H-99'] }], 'refuse-unknown-hold')).body.code, 'INVALID_PLAN');
+  assert.equal((await confirm([{ ...h02, held_for: ['H-01'] }], 'refuse-hold-without-diversion')).body.code, 'INVALID_PLAN');
   await stack.rpc(d.lead, 'set_shelter_status', { p_drill_id: d.drillId, p_shelter_id: d.shelters.A, p_status: 'closed' });
   const closed = await confirm([h02], 'refuse-closed');
   assert.equal(closed.body.code, 'SHELTER_CLOSED');
@@ -265,4 +272,25 @@ test('confirm refuses closed sites, hazard-buffer sites and incomplete bundles w
             (select count(*) from public.resource_reservations where drill_id = $1)::int r,
             (select count(*) from public.dispatch_waves where drill_id = $1)::int w`, [d.drillId]);
   assert.deepEqual(rows[0], { a: 0, r: 0, w: 0 });
+});
+
+test('a confirmed wave reads back whole from the drill snapshot: tokens, diversions and who each bay is held for', async () => {
+  const d = await startDrill(stack);
+  const plan = (await stack.rpc(d.lead, 'preview_dispatch_wave', { p_drill_id: d.drillId, p_hazard_id: d.hazardId })).body;
+  const wave = await stack.rpc(d.lead, 'confirm_dispatch_wave', {
+    p_drill_id: d.drillId, p_hazard_id: d.hazardId, p_expected_state_version: plan.state_version, p_idempotency_key: 'snapshot-wave-0001', p_plan_json: plan.assignments });
+  assert.equal(wave.body.ok, true);
+  const snapshot = (await stack.rpc(d.lead, 'drill_snapshot', { p_drill_id: d.drillId })).body;
+  const stored = Object.fromEntries(snapshot.assignments.map((a: any) => [a.household_id, a]));
+  assert.equal(snapshot.assignments.length, 19);
+  for (const a of plan.assignments) {
+    const row = stored[a.household_id];
+    assert.deepEqual(
+      [row.shelter_id, row.diverted_from_shelter_id, row.held_for, row.distance_m, row.nearest_distance_m, row.status],
+      [a.shelter_id, a.diverted_from_shelter_id, a.held_for, a.distance_m, a.nearest_distance_m, 'dispatched'], a.case_ref);
+    assert.match(row.intake_token, /^BM-[0-9A-Z]{6}$/);
+  }
+  assert.deepEqual(snapshot.assignments.filter((a: any) => a.held_for.length).map((a: any) => a.held_for), [['H-02'], ['H-02'], ['H-02']]);
+  const rest = (await stack.rpc(d.lead, 'preview_dispatch_wave', { p_drill_id: d.drillId, p_hazard_id: d.hazardId })).body;
+  assert.deepEqual([rest.eligible_count, rest.placed_count, rest.already_placed_count], [1, 0, 19], 'the next preview holds only who is left');
 });
