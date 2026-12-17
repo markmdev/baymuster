@@ -4,7 +4,7 @@
   "h20_m": 1450.1,
   "h21_m": 1550
  },
- "recorded_at": "2026-12-17T21:35:31.728Z",
+ "recorded_at": "2026-12-17T22:22:18.579Z",
  "fixture_replay": {
   "eligible": 20,
   "placed": 19,
@@ -54,18 +54,18 @@
    "Index Scan (hazard_zones_pkey)",
    "Index Scan (household_registry_geog_idx)"
   ],
-  "explain_execution_ms": 12.056,
-  "explain_planning_ms": 1.542,
-  "query_p50_ms": 3.21,
-  "query_p95_ms": 6.13
+  "explain_execution_ms": 8.022,
+  "explain_planning_ms": 0.81,
+  "query_p50_ms": 1,
+  "query_p95_ms": 1.79
  },
  "latency_local": {
-  "preview_http_p50_ms": 17.94,
-  "preview_http_p95_ms": 30.41,
-  "preview_sql_p50_ms": 6.24,
-  "preview_sql_p95_ms": 8.78,
-  "confirm_http_p50_ms": 9.24,
-  "confirm_http_p95_ms": 15.77,
+  "preview_http_p50_ms": 11.92,
+  "preview_http_p95_ms": 16.64,
+  "preview_sql_p50_ms": 4.83,
+  "preview_sql_p95_ms": 7,
+  "confirm_http_p50_ms": 9.64,
+  "confirm_http_p95_ms": 19.47,
   "runs": 20,
   "note": "Loopback only: no network, TLS or cold wake."
  },
@@ -79,7 +79,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 80.1
+   "wall_ms": 46.3
   },
   {
    "run": 2,
@@ -90,7 +90,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 11.8
+   "wall_ms": 54.4
   },
   {
    "run": 3,
@@ -101,7 +101,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 15.5
+   "wall_ms": 10.7
   }
  ],
  "direct_23P01": {
@@ -643,12 +643,12 @@
   },
   "migrations": [
    "20261217200100_extensions_and_schemas.sql eab79a3073fd",
-   "20261217200200_drill_tables.sql a6ff65995849",
+   "20261217200200_drill_tables.sql c692cfbe392a",
    "20261217200300_access_policies.sql 0973d6cf68e4",
    "20261217200400_drill_fixture.sql b832485c792c",
-   "20261217200500_drill_lifecycle.sql ec97f3afd65d",
+   "20261217200500_drill_lifecycle.sql 426c1a892870",
    "20261217200600_constrained_allocator.sql 00c1489fb0df",
-   "20261217200700_dispatch_and_intake.sql a1b9453faf31",
+   "20261217200700_dispatch_and_intake.sql ee9251b430c0",
    "20261217200800_boarding_pass_and_replay.sql 84bd5525677f"
   ]
  },
@@ -684,5 +684,15 @@
   "second_client_rows": 0,
   "signed_out_rpc_status": 401
  },
- "source_commit": "cfa4cca"
+ "expired_token": {
+  "unarrived": "TOKEN_EXPIRED",
+  "checked_in_bays_still_held": 2,
+  "released_after_expiry": 1
+ },
+ "drill_cap_race": {
+  "concurrent_starts": 10,
+  "created": 5,
+  "refused": 5
+ },
+ "source_commit": "308dc4e"
 }
