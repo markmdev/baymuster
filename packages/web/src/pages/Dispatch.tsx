@@ -288,7 +288,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
               {editing && <p className={`msg${perimeterNote?.bad ? ' bad' : ''}`} role="status">{perimeterNote?.text ?? 'Drag a point, the hatch to move it, or the square to resize.'}</p>}
             </div>
           )}
-          <div className="mapdock noprint">
+          <div className={`mapdock noprint${live && !confirmed ? ' low' : ''}`}>
             <Popover label="Map key" icon="layers">
               <MapKey bufferKm={(scene.hazard.bufferMeters / 1000).toFixed(1)} />
               <p className="pnote2">Straight-line assignment links and geodesic distances, not road routes. {sourceNote}</p>
@@ -358,7 +358,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
               </section>
             )}
             {scarce && (
-              <section className="sec">
+              <section className="sec after">
                 <h3>Scarcity diversions<span>{scarce.moves.length} {scarce.moves.length === 1 ? 'move' : 'moves'}, {scarce.moves.length + scarce.holders.length} placed</span></h3>
                 {scarce.holders.map((h) => {
                   const site = scene.shelters.find((s) => s.code === h.to)!;

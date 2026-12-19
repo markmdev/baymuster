@@ -630,10 +630,15 @@ details td:last-child { font-family: var(--mono); font-size: 12px; text-align: r
   .maptools .chip { flex: 1; text-align: center; padding: 0 6px; }
   .maptools .msg { text-align: left; }
   .dgrid { grid-template-columns: 1fr 1fr; }
-  .mapwrap { display: flex; flex-direction: column; height: auto; }
-  .map { position: relative; inset: auto; height: 392px; flex: none; }
-  .mapdock { position: relative; left: auto; bottom: auto; padding: 8px 12px; border-top: 1px solid var(--ink); background: var(--white); }
-  .pp { left: 12px; width: min(292px, calc(100vw - 24px)); }
+  .mapdock { left: auto; bottom: auto; right: 10px; top: 10px; flex-direction: column; align-items: stretch; }
+  .mapdock.low { top: 66px; }
+  .pop > summary { width: 38px; height: 38px; min-height: 0; padding: 0; justify-content: center; }
+  .pop > summary span, .pop > summary .pv { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pop.set > summary { background: var(--ink); color: var(--inv); }
+  .fclear { width: 38px; height: 38px; }
+  .pp { left: auto; right: 46px; top: 0; bottom: auto; width: min(292px, calc(100vw - 68px)); transform-origin: 100% 0; }
+  .m-top > .diff { order: 1; }
+  .m-top > .after { order: 2; }
   .muster .n { font-size: 92px; }
   .bm-r { grid-template-columns: 22px minmax(0, 1fr) auto minmax(46px, auto); }
   .bm-r .bm-s { grid-column: 3; grid-row: 1; }
