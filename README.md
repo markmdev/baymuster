@@ -6,7 +6,7 @@ Everything here is a tabletop drill on synthetic households in Sonoma County, Ca
 
 ## Built with the AWS Amplify skill
 
-The app was built by a coding agent working from the `aws-amplify` agent skill, which is vendored unchanged in [`.claude/skills/aws-amplify`](.claude/skills/aws-amplify).
+The app was built by a coding agent working from the official AWS `aws-amplify` agent skill (installed locally via AWS Agent Toolkit rather than redistributed in this MIT repository).
 
 | Step | Receipt |
 |---|---|
@@ -98,4 +98,4 @@ After the preview deploy checks out, `aws amplifygen3 deploy -e production` depl
 
 ## License
 
-[MIT](LICENSE). The `aws-amplify` skill under `.claude/skills/` is AWS's work, included unchanged, and is not covered by this license.
+[MIT](LICENSE).
