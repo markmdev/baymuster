@@ -50,7 +50,7 @@ export async function startLiveDrill(client: Client): Promise<LiveDrill> {
     await ensureVisitor(client);
     started = await rpc(client, 'start_live_drill');
   }
-  if (!started.ok) throw new BackendError(started.code, 200, `The drill could not start: ${started.code}`);
+  if (!started.ok) throw new BackendError(started.code, 200, started.detail ?? 'The drill could not start.');
   return started;
 }
 
