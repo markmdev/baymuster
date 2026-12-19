@@ -39,6 +39,24 @@ export async function rows<T = any>(client: Client, table: string, columns: stri
   return data as T[];
 }
 
+export async function acceptHandoff(client: Client, params: URLSearchParams, target: 'shelter' | 'household'): Promise<void> {
+  const invite = params.get('invite');
+  if (invite === null) return;
+  await ensureVisitor(client);
+  const accepted = await rpc(client, 'accept_drill_invite', {
+    p_token: invite, p_drill_id: params.get('drill'), [`p_${target}_id`]: params.get(target),
+  });
+  if (!accepted.ok) {
+    const reasons: Record<string, string> = {
+      ROLE_ALREADY_ASSIGNED: 'This sign-in already has a different role in the drill.',
+      INVITE_MISMATCH: 'This link belongs to a different handoff.',
+      INVITE_INVALID_OR_USED: 'This link has already been used or has expired. Ask the dispatcher for a new one.',
+    };
+    throw new BackendError(accepted.code, 200, reasons[accepted.code] ?? 'The handoff could not be opened.');
+  }
+  history.replaceState(null, '', `#drill=${accepted.drill_id}&${target}=${accepted[`${target}_id`]}`);
+}
+
 export type LiveDrill = { drill_id: string; hazard_id: string };
 
 export async function startLiveDrill(client: Client): Promise<LiveDrill> {

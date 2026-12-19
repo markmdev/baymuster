@@ -9,7 +9,7 @@
     "replay:publish": "node src/publish-replay.ts",
     "proof:export": "node src/export-proof.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test --test-concurrency=1 tests/*.test.ts"
+    "test": "node --localstorage-file=:memory: --test --test-concurrency=1 tests/*.test.ts"
   },
   "dependencies": {
     "pg": "^8.13.1"

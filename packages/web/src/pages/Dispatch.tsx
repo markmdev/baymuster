@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import replayData from '../data/replay.json';
 import { backendReady, persona } from '../backend.ts';
-import { BackendError, failureText, isSignedIn, newKey, rpc, startLiveDrill } from '../calls.ts';
+import { BackendError, failureText, isSignedIn, newKey, rows, rpc, startLiveDrill, type Client } from '../calls.ts';
 import { closeRing } from '../geo.ts';
 import { MapSheet } from '../MapSheet.tsx';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
-import { useWindowKeys } from '../shared-hooks/useWindowKeys.ts';
+import { useWindowEvent } from '../shared-hooks/useWindowEvent.ts';
 import {
   FILTERS, KINDS, PRIORITY_ORDERS, diffPlans, km, matchesFilter, reasonText, scarcity, sceneFromDrill, sceneFromReplay, searchCommands, sites,
   type Command, type Filter, type LonLat, type PlanDiff, type Scene,
@@ -21,8 +21,15 @@ const REFUSALS: Record<string, string> = {
 };
 
 type Preset = { key: string; label: string; ring: LonLat[] };
-type Live = { drillId: string; snapshot: any; scene: Scene };
-type Handoff = { label: string; href: string; args: Record<string, unknown>; path: string; idKey: string; id: string };
+type Handoff = { label: string; kind: 'shelter' | 'household'; id: string };
+type Invite = { id: string; shelter_id: string | null; household_id: string | null; expires_at: string; href?: string };
+type Live = { drillId: string; snapshot: any; scene: Scene; pending: Invite[] };
+
+async function pendingInvites(client: Client, drillId: string): Promise<Invite[]> {
+  const invites = await rows<Invite & { used_at: string | null }>(client, 'drill_invites',
+    'id,shelter_id,household_id,expires_at,used_at', { drill_id: drillId });
+  return invites.filter((i) => !i.used_at && Date.parse(i.expires_at) > Date.now());
+}
 
 const sameRing = (a: LonLat[], b: LonLat[]) => a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-6 && Math.abs(p[1] - b[i][1]) < 1e-6);
 const hazardTitle = (label: string) => label.replace(/ \(drill\)$/, '');
@@ -39,7 +46,6 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const [review, setReview] = useState(false);
-  const [handoffs, setHandoffs] = useState<Handoff[]>([]);
   const [editing, setEditing] = useState(false);
   const [resetKey, setResetKey] = useState(0);
   const [perimeterNote, setPerimeterNote] = useState<{ text: string; bad: boolean } | null>(null);
@@ -64,7 +70,9 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     const preview = await rpc(client!, 'preview_dispatch_wave', {
       p_drill_id: drillId, p_hazard_id: snapshot.hazard.id, p_priority_order: PRIORITY_ORDERS.find((p) => p.id === orderId)!.order });
     if (!preview.ok) throw new BackendError(preview.code, 200, `The planner refused the request: ${preview.code}`);
-    return { drillId, snapshot, scene: sceneFromDrill(snapshot, preview) };
+    const scene = sceneFromDrill(snapshot, preview);
+    const pending = scene.plan.confirmed ? await pendingInvites(client!, drillId) : [];
+    return { drillId, snapshot, scene, pending };
   }
 
   async function run(label: string, work: () => Promise<void>) {
@@ -84,7 +92,6 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     const next = await load(started.drill_id, PRIORITY_ORDERS[0].id);
     history.replaceState(null, '', `#drill=${next.drillId}`);
     setPriority(PRIORITY_ORDERS[0].id);
-    setHandoffs([]);
     setDiff(null);
     setFilter(null);
     setEditing(false);
@@ -128,29 +135,35 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     return replan(`Priority ${chosen.label}`, async () => ({ ok: true }), id);
   };
 
-  async function invitesFor(current: Live): Promise<Handoff[]> {
-    const used = sites(current.scene).filter((s) => s.rows.length).slice(0, 2);
-    const holder = scarcity(current.scene)?.holders[0] ?? current.scene.plan.placements[0];
-    const wanted = [
-      ...used.map((s) => ({ label: `Open Shelter ${s.shelter.code} intake desk`, path: '/intake', idKey: 'shelter', id: s.shelter.id!, args: { p_role: 'shelter_supervisor', p_shelter_id: s.shelter.id } })),
-      ...(holder ? [{ label: `Open ${holder.ref} boarding pass`, path: '/pass', idKey: 'household', id: holder.householdId!, args: { p_role: 'resident', p_household_id: holder.householdId } }] : []),
-    ];
-    const out: Handoff[] = [];
-    for (const w of wanted) out.push({ ...w, href: await inviteLink(current.drillId, w) });
-    return out;
-  }
+  const holder = scarce?.holders[0] ?? plan.placements[0];
+  const handoffs: Handoff[] = confirmed ? [
+    ...siteList.filter((s) => s.rows.length).slice(0, 2).map(({ shelter }) => ({
+      label: `Shelter ${shelter.code} intake desk`, kind: 'shelter' as const, id: shelter.id!,
+    })),
+    ...(holder ? [{ label: `${holder.ref} boarding pass`, kind: 'household' as const, id: holder.householdId! }] : []),
+  ] : [];
 
-  async function inviteLink(drillId: string, h: Pick<Handoff, 'args' | 'path' | 'idKey' | 'id'>): Promise<string> {
-    const invite = await rpc(client!, 'create_drill_invite', { p_drill_id: drillId, ...h.args });
-    if (!invite.ok) throw new BackendError(invite.code, 200, `Could not create the link: ${invite.code}`);
-    return `${h.path}#invite=${invite.token}&drill=${drillId}&${h.idKey}=${h.id}`;
-  }
+  const createInvite = (h: Handoff) => run('Creating link', async () => {
+    const drillId = live!.drillId;
+    const intake = h.kind === 'shelter';
+    const invite = await rpc(client!, 'create_drill_invite', {
+      p_drill_id: drillId, p_role: intake ? 'shelter_supervisor' : 'resident', [`p_${h.kind}_id`]: h.id,
+    });
+    if (!invite.ok) throw new BackendError(invite.code, 200, invite.detail ?? 'Could not create the link.');
+    const href = `/${intake ? 'intake' : 'pass'}#invite=${invite.token}&drill=${drillId}&${h.kind}=${h.id}`;
+    const issued = { id: invite.id, href, expires_at: invite.expires_at, shelter_id: intake ? h.id : null, household_id: intake ? null : h.id };
+    setLive((current) => current?.drillId === drillId ? { ...current, pending: [issued, ...current.pending] } : current);
+  });
 
-  const refreshInvite = (index: number) => {
-    const h = handoffs[index];
-    // WHY: an invite works once, so the link is replaced the moment it is opened and the next click gets a fresh one.
-    void inviteLink(live!.drillId, h).then((href) => setHandoffs((list) => list.map((x, i) => (i === index ? { ...x, href } : x))), (e) => setError(failureText(e)));
-  };
+  useWindowEvent('focus', () => {
+    if (!confirmed || !client || !live?.pending.length) return;
+    const { drillId, pending } = live;
+    void pendingInvites(client, drillId).then((active) => {
+      setLive((current) => current?.pending === pending ? {
+        ...current, pending: active.map((i) => ({ ...i, href: pending.find((old) => old.id === i.id)?.href })),
+      } : current);
+    }, (e) => setError(failureText(e)));
+  });
 
   const confirm = () => run('Confirming the wave', async () => {
     const current = live!;
@@ -170,7 +183,6 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     setEditing(false);
     setDiff(null);
     setLive(next);
-    setHandoffs(await invitesFor(next));
   });
 
   useOnOpen(() => {
@@ -183,7 +195,6 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
       }
       try {
         const next = await load(drillId);
-        if (next.scene.plan.confirmed) setHandoffs(await invitesFor(next));
         setLive(next);
       } catch (e) {
         if (e instanceof BackendError && e.code === 'DRILL_GONE') history.replaceState(null, '', location.pathname);
@@ -223,7 +234,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     c.run();
   };
 
-  useWindowKeys((e) => {
+  useWindowEvent('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       setPalette((open) => !open);
@@ -344,10 +355,17 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
             {confirmed && (
               <section className="hand">
                 <h3><Icon name="check" size={16} />Wave confirmed · {plan.placed} placements</h3>
-                <p>Bays are locked in the database. Each shelter gets tokens and equipment only. Each link opens a separate sign-in in a new tab.</p>
-                {handoffs.map((h, i) => (
-                  <a key={h.label} className="btn sec" href={h.href} target="_blank" rel="noopener" onClick={() => refreshInvite(i)}>{h.label} <Icon name="ext" /></a>
-                ))}
+                <p>Bays are locked in the database. Create a single-use link, then copy it or open it in a new tab.</p>
+                {handoffs.map((h) => {
+                  const pending = live!.pending.filter((i) => i[`${h.kind}_id`] === h.id);
+                  const href = pending.find((i) => i.href)?.href;
+                  return href
+                    ? <a key={h.id} className="btn sec" href={href} target="_blank" rel="noopener">Open {h.label} <Icon name="ext" /></a>
+                    : <button key={h.id} className="btn sec" disabled={busy !== null} onClick={() => void createInvite(h)}>
+                        {pending.length ? 'New link' : 'Create link'} · {h.label}
+                        {pending.length > 0 && <small>{pending.length} unused</small>}
+                      </button>;
+                })}
                 <div className="row2">
                   <button className="btn sec" onClick={() => window.print()}>Print dispatch brief <Icon name="print" /></button>
                   <button className="btn sec" onClick={() => void start()} disabled={busy !== null}>Start a fresh drill <Icon name="arrow" /></button>

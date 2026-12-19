@@ -8,10 +8,10 @@ export const KEY = 'hpk_v1.local';
 
 export type Response = { status: number; body: any; headers: Headers };
 
-export async function startStack(name: string) {
+export async function startStack(name: string, trustedOrigins = ['http://127.0.0.1:5173']) {
   const databaseUrl = await createFreshDatabase(ADMIN_URL, `baymuster_test_${name}`);
   const migrations: AppliedMigration[] = await migrate(databaseUrl);
-  const gateway = createGateway({ databaseUrl, publishableKey: KEY, trustedOrigins: ['http://127.0.0.1:5173'], poolSize: 40 });
+  const gateway = createGateway({ databaseUrl, publishableKey: KEY, trustedOrigins, poolSize: 40 });
   const port = await gateway.listen(0);
   const admin = new pg.Pool({ connectionString: databaseUrl, max: 4 });
   const base = `http://127.0.0.1:${port}`;

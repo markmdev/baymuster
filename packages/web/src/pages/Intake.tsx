@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { backendReady, persona } from '../backend.ts';
-import { BackendError, ensureVisitor, failureText, rows, rpc } from '../calls.ts';
+import { BackendError, acceptHandoff, failureText, rows, rpc } from '../calls.ts';
 import { KIND_ORDER, findToken, type Kind } from '../model.ts';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWhileVisible } from '../shared-hooks/useWhileVisible.ts';
@@ -40,12 +40,7 @@ export function Intake() {
     if (!client) return;
     void (async () => {
       try {
-        const invite = params.get('invite');
-        if (invite) {
-          await ensureVisitor(client);
-          const accepted = await rpc(client, 'accept_drill_invite', { p_token: invite });
-          if (accepted.ok) history.replaceState(null, '', `#drill=${drillId}&shelter=${shelterId}`);
-        }
+        await acceptHandoff(client, params, 'shelter');
         const [arrivals, site, briefs] = await Promise.all([
           rpc<Arrival[]>(client, 'list_shelter_intake', { p_drill_id: drillId, p_shelter_id: shelterId }),
           rows<Site>(client, 'shelters', 'code,name,public_address', { id: shelterId! }),

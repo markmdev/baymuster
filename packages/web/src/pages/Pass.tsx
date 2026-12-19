@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { backendReady, persona } from '../backend.ts';
-import { BackendError, ensureVisitor, failureText, rpc } from '../calls.ts';
+import { BackendError, acceptHandoff, failureText, rpc } from '../calls.ts';
 import { KINDS, km, type Kind } from '../model.ts';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWhileVisible } from '../shared-hooks/useWhileVisible.ts';
@@ -45,12 +45,7 @@ export function Pass() {
     if (!client) return;
     void (async () => {
       try {
-        const invite = params.get('invite');
-        if (invite) {
-          await ensureVisitor(client);
-          const accepted = await rpc(client, 'accept_drill_invite', { p_token: invite });
-          if (accepted.ok) history.replaceState(null, '', `#drill=${drillId}&household=${householdId}`);
-        }
+        await acceptHandoff(client, params, 'household');
         const first = await read();
         if (stillOpen()) setPass(first);
       } catch (e) {

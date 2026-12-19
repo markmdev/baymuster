@@ -184,3 +184,54 @@ test('session responses are private and no-store, so a volunteer never gets a di
   assert.equal(volunteer.headers.get('cache-control'), 'private, no-store');
   note('shelter_A1', 'same URL right after dispatcher read', '0 rows', `${(await volunteer.json()).length} rows`);
 });
+
+test('handoff roles cannot see the dispatcher identity or pending invites, including through the snapshot', async () => {
+  const { d1, shelterA1, residentA1 } = w;
+  const args = { p_drill_id: d1.drillId };
+  const issued = await stack.rpc(d1.lead, 'create_drill_invite', { ...args, p_role: 'shelter_supervisor', p_shelter_id: d1.shelters.A });
+  assert.equal(issued.body.ok, true);
+  const lead = (await stack.rpc(d1.lead, 'drill_snapshot', args)).body;
+  assert.ok(lead.drill.created_by);
+  const invites = 'drill_invites?select=id,role,shelter_id,household_id,expires_at,used_at&drill_id=eq.' + d1.drillId;
+  assert.ok((await stack.get(d1.lead, invites)).body.some((i: any) => i.used_at === null));
+  assert.equal((await stack.get(d1.lead, 'drill_invites?select=token_hash')).status, 403);
+  for (const token of [shelterA1, residentA1]) {
+    const snapshot = await stack.rpc(token, 'drill_snapshot', args);
+    assert.equal(snapshot.status, 200);
+    assert.ok(!JSON.stringify(snapshot.body).includes(lead.drill.created_by));
+    assert.ok(!snapshot.body.briefs.some((b: any) => b.audience === 'dispatch_only'));
+    assert.deepEqual((await stack.get(token, 'drills?select=created_by')).body, []);
+    assert.deepEqual((await stack.get(token, invites)).body, []);
+    assert.equal((await stack.rpc(token, 'create_drill_invite', { ...args, p_role: 'resident', p_household_id: d1.households['H-02'] })).status, 403);
+  }
+});
+
+test('a handoff cannot add a second role to the same sign-in or burn the invite on refusal', async () => {
+  const { d1, shelterA1 } = w;
+  const invite = await stack.rpc(d1.lead, 'create_drill_invite', {
+    p_drill_id: d1.drillId, p_role: 'resident', p_household_id: d1.households['H-02'],
+  });
+  const accept = (token: string) => stack.rpc(token, 'accept_drill_invite', { p_token: invite.body.token });
+  for (const token of [shelterA1, d1.lead]) {
+    assert.deepEqual((await accept(token)).body, { ok: false, code: 'ROLE_ALREADY_ASSIGNED' });
+    assert.equal((await stack.rpc(token, 'my_boarding_pass', { p_drill_id: d1.drillId })).status, 403);
+  }
+  const users = await Promise.all([stack.session(), stack.session()]);
+  const attempts = await Promise.all(users.map(accept));
+  assert.equal(attempts.filter((r) => r.body.ok).length, 1);
+  assert.deepEqual(attempts.find((r) => !r.body.ok)?.body, { ok: false, code: 'INVITE_INVALID_OR_USED' });
+});
+
+test('an invite never outlives its drill and cannot be redeemed after its own expiry', async () => {
+  const d = await startDrill(stack);
+  const { rows: [drill] } = await stack.admin.query(
+    "update public.drills set expires_at = now() + interval '10 minutes' where id = $1 returning expires_at", [d.drillId]);
+  const issued = await stack.rpc(d.lead, 'create_drill_invite', {
+    p_drill_id: d.drillId, p_role: 'resident', p_household_id: d.households['H-02'],
+  });
+  assert.equal(issued.body.ok, true);
+  assert.equal(Date.parse(issued.body.expires_at), drill.expires_at.getTime());
+  await stack.admin.query('update public.drill_invites set expires_at = now() where drill_id = $1', [d.drillId]);
+  const accepted = await stack.rpc(await stack.session(), 'accept_drill_invite', { p_token: issued.body.token });
+  assert.deepEqual(accepted.body, { ok: false, code: 'INVITE_INVALID_OR_USED' });
+});
