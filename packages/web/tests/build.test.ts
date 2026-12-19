@@ -56,7 +56,7 @@ test('the replay markup keeps the tally and the decisions outside every disclosu
 
 test('the proof page reads without JavaScript', () => {
   const text = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
-  for (const phrase of ['What we checked, and how', '19 of 20 placed', '71 of 71 checks pass', '$0 a month', 'hosted run pending']) assert.ok(text.includes(phrase), phrase);
+  for (const phrase of ['What we checked, and how', '19 of 20 placed', '71 of 71 checks pass', '$0 a month', '18.49 MB measured on hosted PostgreSQL 17.9']) assert.ok(text.includes(phrase), phrase);
 });
 
 test('nothing in the build leaks a machine path, a private field, or a third-party font host', () => {

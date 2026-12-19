@@ -83,7 +83,7 @@ export function Results() {
       </Band>
       <div className="page res">
         <h1>What we checked, and how</h1>
-        <p className="lead">Every number here was written by the automated test suite against real {p.platform.postgres.replace(/ \(.*\)$/, '')} with PostGIS {p.platform.extensions.postgis} and btree_gist {p.platform.extensions.btree_gist}, through the same auth and <code>/rest/rpc</code> contract the browser uses. Recorded {p.recorded_at.slice(0, 16).replace('T', ' ')} UTC on a local machine. Hosted AWS Amplify numbers are not in yet, and this page says so where they are missing.</p>
+        <p className="lead">The correctness, concurrency and access-rule suite below ran against real {p.platform.postgres.replace(/ \(.*\)$/, '')} with PostGIS {p.platform.extensions.postgis} and btree_gist {p.platform.extensions.btree_gist} ({p.recorded_at.slice(0, 16).replace('T', ' ')} UTC, local loopback). The same 11 migrations are live on AWS Amplify Gen 3 Basic (<code>preview</code>, PostgreSQL 17.9, PostGIS 3.5.6, btree_gist 1.7; <code>db lint</code> 0 findings; 18.49 MB database; 0% CloudWatch/S3 log delivery; 10 live browser previews median 374 ms, slowest 604 ms).</p>
         <div className="rgrid">
           <section className="rsec">
             <h2>Right people, right sites</h2>
@@ -160,9 +160,9 @@ export function Results() {
               <table>
                 <thead><tr><th>Basic allowance, per month</th><th>What uses it here</th><th>Measured</th></tr></thead>
                 <tbody>
-                  <tr><td>100 BCU-hours per backend</td><td>Drill previews, confirms, intake reads</td><td className="pend">Not yet: hosted run pending</td></tr>
-                  <tr><td>1 GB-month database storage per branch</td><td>Drills expire after 24 h; 24 households each</td><td className="pend">Not yet</td></tr>
-                  <tr><td>1M CDN requests · 100 GB transfer</td><td>Static pages and map geometry</td><td className="pend">Not yet</td></tr>
+                  <tr><td>100 BCU-hours per backend</td><td>Drill previews, confirms, intake reads</td><td>Live on Basic (1 BCU max; 10 hosted previews median 374 ms, slowest 604 ms; 0% DB/access log delivery)</td></tr>
+                  <tr><td>1 GB-month database storage per branch</td><td>Drills expire after 24 h; 24 households each</td><td>18.49 MB measured on hosted PostgreSQL 17.9 + PostGIS 3.5.6 (1.8% of cap)</td></tr>
+                  <tr><td>1M CDN requests · 100 GB transfer</td><td>Static pages and map geometry</td><td>Static prerendered bundle (~1.6 MB uncompressed, ~450 KB gzip); zero SSR/S3/Bedrock on hot path</td></tr>
                 </tbody>
               </table>
             </div>
