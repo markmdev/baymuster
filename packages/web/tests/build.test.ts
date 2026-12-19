@@ -42,6 +42,18 @@ test('the drill replay reads without JavaScript', () => {
   assert.ok(/<svg[\s\S]*class="scar/.test(readFileSync(join(dist, 'index.html'), 'utf8')), 'the prerendered map draws the diversions');
 });
 
+test('the replay opens on the map, the tally and the decisions, with codes, legend and plan tables one step away', () => {
+  const html = readFileSync(join(dist, 'index.html'), 'utf8');
+  assert.ok(!/<details[^>]*\sopen/.test(html), 'every disclosure ships closed');
+  const first = visible(html.replace(/<details[\s\S]*?<\/details>|<section class="(printonly|sr)"[\s\S]*?<\/section>/g, ' '));
+  for (const phrase of ['19', 'of 20 placed', '1 needs a decision', 'H-05', 'No dialysis transfer left in range', 'Scarcity diversions', 'Free now', 'Start live drill']) {
+    assert.ok(first.includes(phrase), `${phrase} stays on the first screen`);
+  }
+  for (const phrase of ['CAPACITY_EXHAUSTED', 'Fire perimeter, uncontrolled edge', 'Nearest-first would place', 'nearest was']) {
+    assert.ok(html.includes(phrase) && !first.includes(phrase), `${phrase} sits behind a disclosure`);
+  }
+});
+
 test('the proof page reads without JavaScript', () => {
   const text = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
   for (const phrase of ['What we checked, and how', '19 of 20 placed', '71 of 71 checks pass', '$0 a month', 'hosted run pending']) assert.ok(text.includes(phrase), phrase);

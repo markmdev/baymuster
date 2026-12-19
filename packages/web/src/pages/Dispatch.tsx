@@ -3,14 +3,15 @@ import replayData from '../data/replay.json';
 import { backendReady, persona } from '../backend.ts';
 import { BackendError, failureText, isSignedIn, newKey, rows, rpc, startLiveDrill, type Client } from '../calls.ts';
 import { closeRing } from '../geo.ts';
+import { BayMatrix, Muster, Target } from '../instruments.tsx';
 import { MapSheet } from '../MapSheet.tsx';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWindowEvent } from '../shared-hooks/useWindowEvent.ts';
 import {
   FILTERS, KINDS, PRIORITY_ORDERS, diffPlans, km, matchesFilter, reasonText, scarcity, sceneFromDrill, sceneFromReplay, searchCommands, sites,
-  type Command, type Filter, type LonLat, type PlanDiff, type Scene,
+  type Command, type Filter, type Kind, type LonLat, type PlanDiff, type Scene, type SiteState,
 } from '../model.ts';
-import { Badges, Band, Icon, Markdown, O2, Square, ThemeButton, Token, useTheme } from '../ui.tsx';
+import { Badges, Band, Fold, Icon, Markdown, O2, Popover, Square, ThemeButton, Token, useTheme } from '../ui.tsx';
 
 const replayScene = sceneFromReplay(replayData);
 const PRESET_NAMES: Record<string, string> = { initial: 'Initial', wind_shift_south: 'Wind shift south' };
@@ -33,7 +34,7 @@ async function pendingInvites(client: Client, drillId: string): Promise<Invite[]
 
 const sameRing = (a: LonLat[], b: LonLat[]) => a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-6 && Math.abs(p[1] - b[i][1]) < 1e-6);
 const hazardTitle = (label: string) => label.replace(/ \(drill\)$/, '');
-const town = (address: string) => address.split(', ')[1] ?? address;
+const special = (needs: Kind[]) => needs.filter((n) => n !== 'general_cot');
 
 export function Dispatch({ staticSize }: { staticSize?: { width: number; height: number } }) {
   const [theme, toggleTheme] = useTheme();
@@ -51,6 +52,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const [perimeterNote, setPerimeterNote] = useState<{ text: string; bad: boolean } | null>(null);
   const [priority, setPriority] = useState(PRIORITY_ORDERS[0].id);
   const [tilesLive, setTilesLive] = useState(false);
+  const [hot, setHot] = useState<string | null>(null);
   const shortcut = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
   const client = useMemo(() => (backendReady && typeof window !== 'undefined' ? persona('dispatch') : null), []);
 
@@ -251,6 +253,9 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const unplacedCount = plan.unplaced.length;
   const title = hazardTitle(scene.hazard.label);
 
+  const sourceNote = tilesLive ? 'Roads and water © OpenStreetMap contributors, tiles by OpenFreeMap.' : 'US 101 and CA 12 drawn schematically.';
+  const filterLabel = filter ? FILTERS.find((f) => f.id === filter)!.label : null;
+
   return (
     <div className="app">
       <Band mode={live ? 'Live drill' : 'Drill replay'} detail={live ? 'yours only' : scene.fixture} live={Boolean(live)}>
@@ -264,52 +269,12 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
             <h2>{title}</h2>
             <p className="sub">Tabletop drill · {scene.hazard.bufferMeters.toLocaleString('en-US')} m warning buffer · {plan.eligible} households inside</p>
           </div>
-          <hr />
-          <div>
-            <p className="cap" style={{ marginBottom: 6 }}>Sites · bays held of total</p>
-            <div className="bays">
-              {siteList.map((s) => (
-                <div key={s.shelter.code} className={`bay st-${s.state}`}>
-                  <Square code={s.shelter.code} />
-                  <div className="nm">{s.shelter.short}<small>{town(s.shelter.address)}</small></div>
-                  <div className="ct">
-                    {s.state === 'open' ? `${s.used}/${s.capacity}` : <span className="flag">{s.state === 'closed' ? 'Closed' : s.meters > 0 ? `In buffer · ${s.meters.toLocaleString('en-US')} m` : 'In fire perimeter'}</span>}
-                    {live && !confirmed && s.state !== 'buffer' && (
-                      <button onClick={() => void toggleSite(s.shelter.code)} disabled={locked} aria-label={`${s.shelter.status === 'closed' ? 'Reopen' : 'Close'} ${s.shelter.name}`}>
-                        {s.shelter.status === 'closed' ? 'Reopen' : 'Close'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="cells">
-                    {s.kinds.map((k) => (
-                      <span className="cg" key={k.kind}>
-                        <em><O2 text={KINDS[k.kind].short} /></em>
-                        <span>{Array.from({ length: k.capacity }, (_, i) => <i key={i} className={i < k.used ? 'on' : ''} />)}</span>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-          <hr />
-          <div className="key">
-            <div><svg width="26" height="14"><path className="k-fire" d="M1 11L25 4" strokeWidth="2.2" /><path className="k-fire" d="M5 9.8l-1.2-4M12 7.8l-1.2-4M19 5.7l-1.2-4" strokeWidth="1.4" /></svg>Fire perimeter, uncontrolled edge</div>
-            <div><svg width="26" height="14"><path className="k-fire" d="M1 7h24" strokeWidth="1.2" strokeDasharray="5 3" /></svg>{(scene.hazard.bufferMeters / 1000).toFixed(1)} km warning buffer</div>
-            <div><svg width="26" height="14"><path className="k-ink" d="M1 11L25 3" strokeWidth=".8" opacity=".45" /><circle className="k-inkf" cx="3" cy="10.5" r="2.4" /></svg>Placement, straight line</div>
-            <div><svg width="26" height="14"><path className="k-div" d="M2 12Q10 0 24 5" strokeWidth="2.4" /></svg>Scarcity diversion, numbered</div>
-            <div><svg width="26" height="14"><path className="k-ink" d="M1 7h22" strokeWidth="3.2" /><path className="k-inkf" d="M19 3l5 4l-5 4z" /></svg>Keeps its only compatible bay</div>
-            <div><svg width="26" height="14"><circle className="k-alarm" cx="13" cy="7" r="5.6" strokeWidth="1" /><circle className="k-alarmf" cx="13" cy="7" r="3.4" strokeWidth="2" /></svg>Needs a decision</div>
-            <div><svg width="26" height="14"><rect className="k-inkf" x="2" y="3.5" width="7" height="7" rx="1" /><rect className="k-lamp" x="12" y="3.5" width="7" height="7" rx="1" strokeWidth="1.2" /></svg>Bay held · bay free</div>
-          </div>
-          <div className="sfoot">
-            <span>Straight-line assignment links and geodesic distances, not road routes. {tilesLive ? 'Roads and water © OpenStreetMap contributors, tiles by OpenFreeMap.' : 'US 101 and CA 12 drawn schematically.'}</span>
-            <span>Facility locations © OpenStreetMap contributors. Statuses, capacities, households and needs are synthetic drill data.</span>
-          </div>
+          <BayMatrix siteList={siteList} canToggle={Boolean(live) && !confirmed} locked={locked} onToggle={(code) => void toggleSite(code)} />
+          <p className="sfoot">Synthetic drill data. Links are straight lines, not road routes.</p>
         </aside>
 
         <section className="mapwrap" aria-label="Drill map">
-          <MapSheet scene={scene} filter={filter} theme={theme} intro={!staticSize} toolsShown={Boolean(live) && !confirmed} editing={editing && !locked}
+          <MapSheet scene={scene} filter={filter} hot={hot} theme={theme} intro={!staticSize} toolsShown={Boolean(live) && !confirmed} editing={editing && !locked}
             resetKey={resetKey} onRing={(ring) => void movePerimeter(ring, 'Custom perimeter', 'Perimeter: redrawn by hand')} onBase={setTilesLive} staticSize={staticSize} />
           {live && !confirmed && (
             <div className="maptools">
@@ -323,126 +288,140 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
               {editing && <p className={`msg${perimeterNote?.bad ? ' bad' : ''}`} role="status">{perimeterNote?.text ?? 'Drag a point, the hatch to move it, or the square to resize.'}</p>}
             </div>
           )}
-          <div className="fbar" role="group" aria-label="Filter the map">
-            {FILTERS.map((f) => (
-              <button key={f.id} className={`chip${filter === f.id ? ' cur' : ''}`} aria-pressed={filter === f.id} onClick={() => setFilter(filter === f.id ? null : f.id)}><O2 text={f.label} /></button>
-            ))}
+          <div className="mapdock noprint">
+            <Popover label="Map key" icon="layers">
+              <MapKey bufferKm={(scene.hazard.bufferMeters / 1000).toFixed(1)} />
+              <p className="pnote2">Straight-line assignment links and geodesic distances, not road routes. {sourceNote}</p>
+              <p className="pnote2">Facility locations © OpenStreetMap contributors. Statuses, capacities, households and needs are synthetic drill data.</p>
+            </Popover>
+            <Popover label="Filter" icon="filter" className={filter ? 'set' : ''} note={filterLabel && <b className="pv"><O2 text={filterLabel} /></b>}>
+              <div className="fgrid" role="group" aria-label="Filter the map">
+                {FILTERS.map((f) => (
+                  <button key={f.id} className={`chip${filter === f.id ? ' cur' : ''}`} aria-pressed={filter === f.id} onClick={() => setFilter(filter === f.id ? null : f.id)}><O2 text={f.label} /></button>
+                ))}
+              </div>
+            </Popover>
+            {filter && <button className="fclear" onClick={() => setFilter(null)} aria-label="Clear the map filter"><Icon name="x" size={12} /></button>}
           </div>
-          {filter && <div className="fchip">Showing: <O2 text={FILTERS.find((f) => f.id === filter)!.label} /><button onClick={() => setFilter(null)}>Clear</button></div>}
         </section>
 
         <aside className="margin">
           <div className="m-top">
-            <section className="tally" aria-label="Placement tally">
-              <div><div className="n">{plan.placed}</div><div className="of">of {plan.eligible} placed</div></div>
-              <ul>
-                <li className={unplacedCount ? 'al' : 'okk'}><Icon name={unplacedCount ? 'alert' : 'check'} /><span>{unplacedCount ? `${unplacedCount} need${unplacedCount === 1 ? 's' : ''} a decision` : 'Everyone inside the buffer is placed'}</span></li>
-                {confirmed
-                  ? <li><Icon name="lock" /><span><b>{plan.placed}</b> locked in by the confirmed wave</span></li>
-                  : plan.greedy && <li><Icon name="swap" /><span>Nearest-first would place <b>{plan.greedy.placed}</b>{plan.greedy.stranded.length > 0 && <> and strand {plan.greedy.stranded.map((ref, i) => <span className="nw" key={ref}>{i > 0 && ', '}{ref}</span>)}</>}</span></li>}
-                {plan.placed === plan.upper && unplacedCount > 0 && <li className="okk"><Icon name="check" /><span>No plan can place more: equipment supply caps it at {plan.upper}.</span></li>}
-              </ul>
-            </section>
+            <Muster plan={plan} />
             {error && <p className="alert" role="alert"><Icon name="alert" /><span>{error}</span></p>}
             {!live && (
               <div className="cta">
                 <button className="btn pri big" onClick={() => void start()} disabled={!backendReady || busy !== null}>{busy ?? 'Start live drill'} {!busy && <Icon name="arrow" size={16} />}</button>
                 <p>{backendReady
-                  ? 'Your own copy of this drill, no sign-up. Close a shelter, move the fire, confirm a wave, then open the shelter’s intake desk.'
+                  ? 'Your own copy of this drill, no sign-up. Close a shelter, move the fire, confirm a wave, then hand off to the shelter’s intake desk.'
                   : 'This copy is the published replay only. Live drills need the BayMuster backend.'}</p>
               </div>
             )}
             {confirmed && (
               <section className="hand">
-                <h3><Icon name="check" size={16} />Wave confirmed · {plan.placed} placements</h3>
-                <p>Bays are locked in the database. Create a single-use link, then copy it or open it in a new tab.</p>
-                {handoffs.map((h) => {
-                  const pending = live!.pending.filter((i) => i[`${h.kind}_id`] === h.id);
-                  const href = pending.find((i) => i.href)?.href;
-                  return href
-                    ? <a key={h.id} className="btn sec" href={href} target="_blank" rel="noopener">Open {h.label} <Icon name="ext" /></a>
-                    : <button key={h.id} className="btn sec" disabled={busy !== null} onClick={() => void createInvite(h)}>
-                        {pending.length ? 'New link' : 'Create link'} · {h.label}
-                        {pending.length > 0 && <small>{pending.length} unused</small>}
-                      </button>;
-                })}
+                <h3><Seal />Wave confirmed · {plan.placed} placements</h3>
+                <p>Every bay is locked. Each handoff link works once: create it, then open it in a new tab.</p>
+                <div className="hos">
+                  {handoffs.map((h) => {
+                    const pending = live!.pending.filter((i) => i[`${h.kind}_id`] === h.id);
+                    const href = pending.find((i) => i.href)?.href;
+                    return href
+                      ? <a key={h.id} className="ho ready" href={href} target="_blank" rel="noopener"><span className="hact">Open <Icon name="ext" /></span><span className="hsep"> </span><span className="hl">{h.label} <small>Link ready · single use</small></span></a>
+                      : <button key={h.id} className="ho" disabled={busy !== null} onClick={() => void createInvite(h)}>
+                          <span className="hact">{pending.length ? 'New link' : 'Create link'}</span><span className="hsep"> · </span>
+                          <span className="hl">{h.label} {pending.length > 0 && <small>{pending.length} unused</small>}</span>
+                        </button>;
+                  })}
+                </div>
                 <div className="row2">
-                  <button className="btn sec" onClick={() => window.print()}>Print dispatch brief <Icon name="print" /></button>
-                  <button className="btn sec" onClick={() => void start()} disabled={busy !== null}>Start a fresh drill <Icon name="arrow" /></button>
+                  <button className="txt" onClick={() => window.print()}><Icon name="print" />Print dispatch brief</button>
+                  <button className="txt" onClick={() => void start()} disabled={busy !== null}>Start a fresh drill<Icon name="arrow" /></button>
                 </div>
               </section>
             )}
             {diff && <DiffCard key={JSON.stringify(diff)} diff={diff} scene={scene} />}
             {unplacedCount > 0 && (
               <section className="sec">
-                <h3><Icon name="alert" />Needs a decision<span>{unplacedCount} of {plan.eligible}</span></h3>
-                {plan.unplaced.map((u) => (
-                  <div className="tag" key={u.ref}>
-                    <span className="stamp">Unplaced</span>
-                    <div className="r1">{u.ref} <Badges needs={u.needs} /></div>
-                    <div className="why"><Icon name="alert" /><O2 text={reasonText(u.code)} /></div>
-                    <code>{u.code}</code>
-                    {unplacedCount === 1 && <p>{u.detail}</p>}
-                  </div>
-                ))}
+                <h3>Needs a decision<span>{unplacedCount} of {plan.eligible}</span></h3>
+                <ul className="dlist">
+                  {plan.unplaced.map((u) => (
+                    <li key={u.ref} onPointerEnter={() => setHot(u.ref)} onPointerLeave={() => setHot(null)}>
+                      <Target /><b>{u.ref}</b><Badges needs={u.needs} /><span className="why"><O2 text={reasonText(u.code)} /></span>
+                    </li>
+                  ))}
+                </ul>
+                <Fold title="Reason codes" className="sub">
+                  {plan.unplaced.map((u) => (
+                    <div className="rc" key={u.ref}><b>{u.ref}</b><code>{u.code}</code><p>{u.detail}</p></div>
+                  ))}
+                </Fold>
               </section>
             )}
             {scarce && (
               <section className="sec">
-                <h3><Icon name="swap" />Scarcity diversions<span>{scarce.moves.length} {scarce.moves.length === 1 ? 'move' : 'moves'}, {scarce.moves.length + scarce.holders.length} placed</span></h3>
+                <h3>Scarcity diversions<span>{scarce.moves.length} {scarce.moves.length === 1 ? 'move' : 'moves'}, {scarce.moves.length + scarce.holders.length} placed</span></h3>
                 {scarce.holders.map((h) => {
                   const site = scene.shelters.find((s) => s.code === h.to)!;
                   return (
-                    <div className="holdrow" key={h.ref}>
-                      <Icon name="lock" size={16} />
-                      <div><b>{h.ref}</b> <Badges needs={h.needs} /> keeps {site.code} {site.short}<small>The only compatible site for {h.ref} · {km(h.meters)}</small></div>
+                    <div className="mv hold2" key={h.ref}>
+                      <svg width="26" height="12" viewBox="0 0 26 12" aria-hidden="true"><path className="k-ink" d="M1 6h19" strokeWidth="3.2" strokeLinecap="round" /><path className="k-inkf" d="M19 1.5l6 4.5l-6 4.5z" /></svg>
+                      <span className="ref">{h.ref}</span><Badges needs={special(h.needs)} />
+                      <span className="keeps">keeps {site.code}, its only site</span>
+                      <span className="kmv">{km(h.meters)}</span>
                     </div>
                   );
                 })}
                 {scarce.moves.map((mv, i) => (
                   <div className="mv" key={mv.ref}>
-                    <span className="no">{i + 1}</span><span className="ref">{mv.ref}</span><Badges needs={mv.needs} />
-                    <span className="to"><Icon name="arrow" size={12} /> {mv.to} {scene.shelters.find((s) => s.code === mv.to)!.short}<small>nearest was {mv.from}, {km(mv.nearestMeters)}</small></span>
+                    <span className="no">{i + 1}</span><span className="ref">{mv.ref}</span><Badges needs={special(mv.needs)} />
+                    <span className="to"><Icon name="arrow" size={12} /> {mv.to} {scene.shelters.find((s) => s.code === mv.to)!.short}</span>
                     <span className="kmv">{km(mv.meters)}</span>
                   </div>
                 ))}
-                {scarce.holders.length > 0 && <p className="fine">Nearest-first gives {[...new Set(scarce.moves.map((mv) => mv.from))].join(' and ')}&rsquo;s scarce bays to the closest households and strands {scarce.holders.map((h) => h.ref).join(', ')}.</p>}
+                <Fold title="Compare with nearest-first" className="sub">
+                  <table className="cmp">
+                    <thead><tr><th>Household</th><th>Nearest</th><th>Assigned</th><th className="n">Extra</th></tr></thead>
+                    <tbody>
+                      {scarce.moves.map((mv) => (
+                        <tr key={mv.ref}><td><b>{mv.ref}</b></td><td>{mv.from} · {km(mv.nearestMeters)}</td><td>{mv.to} · {km(mv.meters)}</td><td className="n">+{km(mv.meters - mv.nearestMeters)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {scarce.holders.length > 0 && <p className="fine">Nearest-first gives {[...new Set(scarce.moves.map((mv) => mv.from))].join(' and ')}&rsquo;s scarce bays to the closest households and strands {scarce.holders.map((h) => h.ref).join(', ')}.</p>}
+                  {plan.greedy && <p className="fine">Nearest-first would place <b>{plan.greedy.placed}</b>{plan.greedy.stranded.length > 0 && <> and strand {plan.greedy.stranded.join(', ')}</>}. This plan places <b>{plan.placed}</b>{plan.placed === plan.upper && unplacedCount > 0 && <>; no plan can place more, because equipment supply caps it at {plan.upper}</>}.</p>}
+                </Fold>
               </section>
             )}
           </div>
 
           <div className="m-plan">
-            {brief && (
-              <section className="printonly">
-                <h1>{brief.title}</h1>
-                <p>{title} · {plan.placed} of {plan.eligible} placed · printed {new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC</p>
-                <div className="brief"><Markdown text={brief.body_markdown} /></div>
-              </section>
-            )}
+            <section className="printonly">
+              <h1>{brief?.title ?? 'Dispatch brief'}</h1>
+              <p>{title} · {plan.placed} of {plan.eligible} placed · printed {new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC</p>
+              {brief && <div className="brief"><Markdown text={brief.body_markdown} /></div>}
+              {unplacedCount > 0 && <>
+                <h2>Needs a decision · {unplacedCount}</h2>
+                {plan.unplaced.map((u) => (
+                  <div className="pd" key={u.ref}><b>{u.ref}</b><Badges needs={u.needs} /><span><O2 text={reasonText(u.code)} /></span><code>{u.code}</code></div>
+                ))}
+              </>}
+              <h2>Wave plan · {plan.placements.length} placements</h2>
+              <div className="cols"><WavePlan siteList={siteList} scene={scene} filter={null} /></div>
+            </section>
             {live && !confirmed && (
-              <section className="sec noprint">
-                <h3>Priority order<span>who gets scarce bays first</span></h3>
+              <Fold title="Priority order" meta={<O2 text={order.label} />} className="noprint">
+                <p className="fine">Who gets scarce bays first.</p>
                 <div className="prio">
                   {PRIORITY_ORDERS.map((p) => (
                     <button key={p.id} className={`chip${p.id === priority ? ' cur' : ''}`} aria-pressed={p.id === priority} disabled={locked || p.id === priority} onClick={() => void choosePriority(p.id)}><O2 text={p.label} /></button>
                   ))}
                 </div>
-              </section>
+              </Fold>
             )}
-            <section className="sec">
-              <h3>Wave plan<span>{plan.placements.length} placements</span></h3>
-              {siteList.filter((s) => s.rows.length).map((s) => (
-                <div className="grp" key={s.shelter.code}>
-                  <h4><Square code={s.shelter.code} />{s.shelter.name}<span>{s.rows.length}</span></h4>
-                  {s.rows.map((p) => (
-                    <div className={`ln${matchesFilter(scene, p.ref, filter) ? '' : ' dim'}`} key={p.ref}>
-                      <span className="ref">{p.ref}</span><Badges needs={p.needs} /><span className="km">{km(p.meters)}</span>
-                      {p.token ? <span className="tk"><Token value={p.token} /></span> : <span className="fr">{p.from ? `nearest was ${p.from}` : ''}</span>}
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </section>
+            <Fold title="Wave plan" meta={`${plan.placements.length} placements`} className="noprint">
+              <WavePlan siteList={siteList} scene={scene} filter={filter} />
+              {live && <p className="fine">Fixture {scene.fixture}. Live drill, state version {plan.stateVersion}, {order.label} first.</p>}
+            </Fold>
             <section className="sr" aria-label="The map as a list">
               <h3>The map as a list</h3>
               <p>{title}. {plan.eligible} households are inside the {scene.hazard.bufferMeters.toLocaleString('en-US')} metre warning buffer; {plan.placed} are placed.</p>
@@ -456,7 +435,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
                 {plan.unplaced.map((u) => <li key={u.ref}>{u.ref} is unplaced: {reasonText(u.code)}.</li>)}
               </ul>
             </section>
-            <p className="foot">Fixture {scene.fixture}. {live ? `Live drill, state version ${plan.stateVersion}, ${order.label} first.` : 'This replay is computed by the same SQL planner the live drill calls.'}</p>
+            {!live && <p className="foot">Fixture {scene.fixture}. This replay is computed by the same SQL planner the live drill calls.</p>}
           </div>
           {live && !confirmed && (
             <div className="sticky"><button className="btn pri big" onClick={openReview} disabled={busy !== null || plan.placements.length === 0}>{busy ?? `Review wave · ${plan.placements.length} placements`}</button></div>
@@ -510,23 +489,67 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   );
 }
 
+function Seal() {
+  return (
+    <svg className="seal" width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      <circle cx="11" cy="11" r="9.5" pathLength="1" /><path d="M6.4 11.4l3.1 3.1 6.1-7" pathLength="1" />
+    </svg>
+  );
+}
+
+function MapKey({ bufferKm }: { bufferKm: string }) {
+  return (
+    <div className="key">
+      <div><svg width="26" height="14"><path className="k-fire" d="M1 11L25 4" strokeWidth="2.2" /><path className="k-fire" d="M5 9.8l-1.2-4M12 7.8l-1.2-4M19 5.7l-1.2-4" strokeWidth="1.4" /></svg>Fire perimeter, uncontrolled edge</div>
+      <div><svg width="26" height="14"><path className="k-fire" d="M1 7h24" strokeWidth="1.2" strokeDasharray="5 3" /></svg>{bufferKm} km warning buffer</div>
+      <div><svg width="26" height="14"><path className="k-ink" d="M1 11L25 3" strokeWidth=".8" opacity=".45" /><circle className="k-inkf" cx="3" cy="10.5" r="2.4" /></svg>Placement, straight line</div>
+      <div><svg width="26" height="14"><path className="k-div" d="M2 12Q10 0 24 5" strokeWidth="2.4" /></svg>Scarcity diversion, numbered</div>
+      <div><svg width="26" height="14"><path className="k-ink" d="M1 7h22" strokeWidth="3.2" /><path className="k-inkf" d="M19 3l5 4l-5 4z" /></svg>Keeps its only compatible bay</div>
+      <div><svg width="26" height="14"><circle className="k-alarm" cx="13" cy="7" r="5.6" strokeWidth="1" /><circle className="k-alarmf" cx="13" cy="7" r="3.4" strokeWidth="2" /></svg>Needs a decision</div>
+      <div><svg width="26" height="14"><rect className="k-inkf" x="2" y="3.5" width="7" height="7" rx="1" /><rect className="k-lamp" x="12" y="3.5" width="7" height="7" rx="1" strokeWidth="1.2" /></svg>Bay held · bay free</div>
+    </div>
+  );
+}
+
+function WavePlan({ siteList, scene, filter }: { siteList: SiteState[]; scene: Scene; filter: Filter | null }) {
+  return (
+    <>
+      {siteList.filter((s) => s.rows.length).map((s) => (
+        <div className="grp" key={s.shelter.code}>
+          <h4><Square code={s.shelter.code} />{s.shelter.name}<span>{s.rows.length}</span></h4>
+          {s.rows.map((p) => (
+            <div className={`ln${matchesFilter(scene, p.ref, filter) ? '' : ' dim'}`} key={p.ref}>
+              <span className="ref">{p.ref}</span><Badges needs={special(p.needs)} /><span className="km">{km(p.meters)}</span>
+              {p.token ? <span className="tk"><Token value={p.token} /></span> : <span className="fr">{p.from ? `nearest was ${p.from}` : ''}</span>}
+            </div>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
 function DiffCard({ diff, scene }: { diff: PlanDiff; scene: Scene }) {
   const quiet = !diff.moved.length && !diff.placed.length && !diff.unplaced.length && !diff.dropped.length;
   const short = (code: string) => scene.shelters.find((s) => s.code === code)?.short ?? '';
+  const counts: [number, string, string][] = [[diff.moved.length, 're-routed', 'mv2'], [diff.placed.length, 'newly placed', 'good'], [diff.unplaced.length, 'newly unplaced', 'bad'], [diff.dropped.length, 'now outside the buffer', '']];
+  const sum = quiet ? 'No placement changed' : counts.filter(([n]) => n > 0).map(([n, label, tone]) => <span key={label} className={tone}><b>{n}</b> {label}</span>);
   return (
     <section className="diff" aria-live="polite">
-      <h3>Replan · {diff.title}</h3>
-      {quiet ? <p className="sum">No placement changed.</p> : <>
-        <p className="sum">{diff.moved.length} re-routed · {diff.placed.length} newly placed · {diff.unplaced.length} newly unplaced</p>
-        <div className="dgrid">
-          {diff.moved.map(([ref, from, to], i) => (
-            <div key={ref} className="dr" style={{ animationDelay: `${300 + i * 30}ms` }}><b>{ref}</b>{from}<Icon name="arrow" size={12} /><b>{to}</b></div>
-          ))}
-        </div>
-        {diff.placed.map(([ref, to]) => <div className="dx good" key={ref}><Icon name="check" /><span><b>{ref}</b> now placed at <b>{to}</b> {short(to)}</span></div>)}
-        {diff.unplaced.map(([ref, code]) => <div className="dx bad" key={ref}><Icon name="alert" /><span><b>{ref}</b> unplaced · <code>{code}</code></span></div>)}
-        {diff.dropped.length > 0 && <div className="dx"><Icon name="check" /><span>{diff.dropped.join(', ')} now outside the warning buffer</span></div>}
-      </>}
+      <p className="cap">Replan</p>
+      <h3>{diff.title}</h3>
+      {quiet ? <p className="sum">{sum}</p> : (
+        <Fold title={<span className="sum">{sum}</span>} className="sub">
+          <div className="dgrid">
+            {diff.moved.map(([ref, from, to], i) => (
+              <div key={ref} className="dr" style={{ animationDelay: `${60 + i * 30}ms` }}><b>{ref}</b>{from}<Icon name="arrow" size={12} /><b>{to}</b></div>
+            ))}
+          </div>
+          {diff.placed.map(([ref, to]) => <div className="dx good" key={ref}><Icon name="check" /><span><b>{ref}</b> now placed at <b>{to}</b> {short(to)}</span></div>)}
+          {diff.unplaced.map(([ref, code]) => <div className="dx bad" key={ref}><Icon name="alert" /><span><b>{ref}</b> unplaced · <code>{code}</code></span></div>)}
+          {diff.dropped.length > 0 && <div className="dx"><Icon name="check" /><span>{diff.dropped.join(', ')} now outside the warning buffer</span></div>}
+        </Fold>
+      )}
     </section>
   );
 }

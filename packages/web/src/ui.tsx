@@ -1,4 +1,5 @@
-import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { useWindowEvent } from './shared-hooks/useWindowEvent.ts';
 import { KINDS, tokenParts, type Kind } from './model.ts';
 
 const ICONS = {
@@ -16,6 +17,9 @@ const ICONS = {
   moon: 'M13 9.6A5.6 5.6 0 0 1 6.4 3 5.6 5.6 0 1 0 13 9.6Z',
   sun: 'M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6ZM8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1',
   enter: 'M12.5 3.5v5h-9M6 6 3.5 8.5 6 11',
+  chevron: 'M5.5 3.5 10 8l-4.5 4.5',
+  layers: 'M8 2.5 2.5 5.5 8 8.5l5.5-3zM2.5 8.5 8 11.5l5.5-3',
+  filter: 'M2.5 4h11M4.5 8h7M6.5 12h3',
 };
 export type IconName = keyof typeof ICONS;
 
@@ -32,8 +36,27 @@ export function O2({ text }: { text: string }) {
   return <>{parts.map((part, i) => <Fragment key={i}>{i > 0 && <>O<span className="sub2">2</span></>}{part}</Fragment>)}</>;
 }
 
+const MARK_WIDTH: Record<Kind, number> = { oxygen_bay: 32, ada_cot: 36, dialysis_transfer: 40, animal_bay: 38, general_cot: 34 };
+
+function markShape(kind: Kind, w: number) {
+  if (kind === 'oxygen_bay') return <rect className="nm-line" x=".75" y=".75" width={w - 1.5} height="18.5" rx="9.25" />;
+  if (kind === 'ada_cot') return <><rect className="nm-line" x=".75" y=".75" width={w - 1.5} height="18.5" rx="1" /><rect className="nm-hair" x="3.5" y="3.5" width={w - 7} height="13" /></>;
+  if (kind === 'dialysis_transfer') return <path className="nm-fill" d={`M7 0H${w - 7}L${w} 10L${w - 7} 20H7L0 10Z`} />;
+  if (kind === 'animal_bay') return <><rect className="nm-line" x=".75" y=".75" width={w - 1.5} height="18.5" rx="1" /><rect className="nm-fill" x="0" y="0" width="5.5" height="20" rx="1" /></>;
+  return <rect className="nm-dash" x=".5" y=".5" width={w - 1} height="19" rx="1" />;
+}
+
 export function Badge({ kind }: { kind: Kind }) {
-  return <span className={`bd ${kind}`} title={KINDS[kind].label}><O2 text={KINDS[kind].short} /></span>;
+  const w = MARK_WIDTH[kind];
+  const short = KINDS[kind].short;
+  const centre = kind === 'animal_bay' ? w / 2 + 2.5 : w / 2;
+  return (
+    <svg className={`nm ${kind}`} width={w} height="20" viewBox={`0 0 ${w} 20`} role="img" aria-label={KINDS[kind].label}>
+      <title>{KINDS[kind].label}</title>
+      {markShape(kind, w)}
+      <text x={centre} y="14">{short === 'O2' ? <>O<tspan dy="2" fontSize="8.5">2</tspan></> : short}</text>
+    </svg>
+  );
 }
 
 export function Badges({ needs }: { needs: Kind[] }) {
@@ -137,4 +160,39 @@ export function Markdown({ text }: { text: string }) {
   }
   flush();
   return <>{blocks}</>;
+}
+
+export function Fold({ title, meta, className = '', children }: { title: ReactNode; meta?: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <details className={`fold ${className}`}>
+      <summary>
+        <Icon name="chevron" size={12} />
+        <span className="ft">{title}</span>
+        {meta && <span className="fm">{meta}</span>}
+      </summary>
+      <div className="fc">{children}</div>
+    </details>
+  );
+}
+
+export function Popover({ label, icon, note, className = '', children }: { label: string; icon: IconName; note?: ReactNode; className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const toggle = useRef<HTMLElement>(null);
+  const close = () => {
+    const el = ref.current;
+    if (!el?.open) return;
+    el.open = false;
+    toggle.current?.focus();
+  };
+  useWindowEvent('pointerdown', (e) => {
+    const el = ref.current;
+    if (el?.open && e.target instanceof Node && !el.contains(e.target)) el.open = false;
+  });
+  useWindowEvent('keydown', (e) => { if (e.key === 'Escape') close(); });
+  return (
+    <details ref={ref} className={`pop ${className}`}>
+      <summary ref={toggle}><Icon name={icon} size={14} /><span>{label}</span>{note}</summary>
+      <div className="pp" role="group" aria-label={label}>{children}</div>
+    </details>
+  );
 }

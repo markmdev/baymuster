@@ -3,7 +3,7 @@ import type { FeatureCollection, LineString, MultiPolygon, Point as GeoPoint } f
 import type { StyleSpecification } from 'maplibre-gl';
 import baseText from './data/sonoma-base.geojson?raw';
 import { COUNTY_VIEW, edgeTicks, fitProjection, focusBounds, graticule, mapModel, pathOf, scaleRing, splinePath, type Bounds, type Pad, type Point, type Projection } from './geo.ts';
-import { KINDS, type Filter, type Kind, type LonLat, type Scene } from './model.ts';
+import type { Filter, LonLat, Scene } from './model.ts';
 import { useElementSize } from './shared-hooks/useElementSize.ts';
 import { useTweenedRing } from './shared-hooks/useTweenedRing.ts';
 import { useVectorMap } from './shared-hooks/useVectorMap.ts';
@@ -62,6 +62,7 @@ const planKeyOf = (scene: Scene) => scene.plan.placements.map((p) => `${p.ref}${
 type Props = {
   scene: Scene;
   filter: Filter | null;
+  hot: string | null;
   theme: Theme;
   intro: boolean;
   toolsShown: boolean;
@@ -75,7 +76,7 @@ type Props = {
 type Draft = { base: LonLat[]; resetKey: number; ring: LonLat[] };
 type Drag = { kind: 'vertex' | 'move' | 'scale'; index: number; from: LonLat; ring: LonLat[]; centre: Point; reach: number };
 
-export function MapSheet({ scene, filter, theme, intro, toolsShown, editing, resetKey, onRing, onBase, staticSize }: Props) {
+export function MapSheet({ scene, filter, hot, theme, intro, toolsShown, editing, resetKey, onRing, onBase, staticSize }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [wrapRef, size] = useElementSize<HTMLDivElement>(staticSize);
   const [draftState, setDraftState] = useState<Draft | null>(null);
@@ -183,7 +184,6 @@ export function MapSheet({ scene, filter, theme, intro, toolsShown, editing, res
           <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <rect className="hatch-bg" width="6" height="6" /><line className="hatch-ln" x1="0" y1="0" x2="0" y2="6" />
           </pattern>
-          <pattern id="dead" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line className="dead-ln" x1="0" y1="0" x2="0" y2="3" /></pattern>
           <marker id="ah" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="4.6" markerHeight="4.6" orient="auto-start-reverse"><path className="mk-div" d="M0 0L10 5L0 10z" /></marker>
           <marker id="ahk" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="4.2" markerHeight="4.2" orient="auto-start-reverse"><path className="mk-ink" d="M0 0L10 5L0 10z" /></marker>
         </defs>
@@ -191,12 +191,16 @@ export function MapSheet({ scene, filter, theme, intro, toolsShown, editing, res
         {!gl && countyRings.map((ring, i) => <path key={i} className="county" d={pathOf(ring.map(projection.project), true)} />)}
         {lines.lons.map((g) => {
           const x = projection.project([g.value, west[1]])[0];
-          return <Fragment key={`x${g.value}`}><line className="grat" x1={x} x2={x} y1={0} y2={height} /><text className="gl" x={x + 4} y={height - 6}>{g.label}</text></Fragment>;
+          return <Fragment key={`x${g.value}`}><line className="neat" x1={x} x2={x} y1={height - 7} y2={height} /><text className="gl" x={x + 4} y={height - 6}>{g.label}</text></Fragment>;
         })}
         {lines.lats.map((g) => {
           const y = projection.project([west[0], g.value])[1];
-          return <Fragment key={`y${g.value}`}><line className="grat" y1={y} y2={y} x1={0} x2={width} /><text className="gl" x={width - 6} y={y - 4} textAnchor="end">{g.label}</text></Fragment>;
+          return <Fragment key={`y${g.value}`}><line className="neat" y1={y} y2={y} x1={width - 7} x2={width} /><text className="gl" x={width - 6} y={y - 4} textAnchor="end">{g.label}</text></Fragment>;
         })}
+        <path className="grat" d={lines.lons.flatMap((lon) => lines.lats.map((lat) => {
+          const [x, y] = projection.project([lon.value, lat.value]);
+          return `M${x - 5} ${y}h10M${x} ${y - 5}v10`;
+        })).join('')} />
         {roads.map((road) => {
           const at = projection.project(road.labelAt);
           return <Fragment key={road.ref}>
@@ -232,6 +236,7 @@ export function MapSheet({ scene, filter, theme, intro, toolsShown, editing, res
           <Fragment key={`${l.ref}${l.to}`}>
             <path className={`scar-case${drawIn}`} pathLength={1} d={l.d} style={wait(1150 + l.number * 160, 300 + l.number * 120)} />
             <path className={`scar${drawIn}${l.dim ? ' dim' : ''}`} pathLength={1} d={l.d} markerEnd="url(#ah)" style={wait(1150 + l.number * 160, 300 + l.number * 120)} />
+            {!l.dim && <path className="flow" pathLength={1} d={l.d} style={{ animationDelay: `${2200 + l.number * 420}ms` }} />}
           </Fragment>
         ))}
 
@@ -249,7 +254,7 @@ export function MapSheet({ scene, filter, theme, intro, toolsShown, editing, res
           </g>
         ))}
         {m.homes.filter((h) => h.state === 'unplaced').map((h) => (
-          <g key={h.ref} className="un">
+          <g key={h.ref} className={`un${hot === h.ref ? ' hot' : ''}`}>
             <circle className="ping" cx={h.x} cy={h.y} r={8} />
             <circle className="cw" cx={h.x} cy={h.y} r={10.5} />
             <circle className="c2" cx={h.x} cy={h.y} r={10.5} />
@@ -262,9 +267,6 @@ export function MapSheet({ scene, filter, theme, intro, toolsShown, editing, res
           const shut = s.state !== 'open';
           const label = SITE_LABEL[s.shelter.code];
           const showLabel = label && !phone && !s.offscreen;
-          const widths = s.kinds.map((k) => Math.max(k.capacity * 10 - 2, KINDS[k.kind].short.length * 5.6));
-          const total = widths.reduce((a, b) => a + b, 0) + (widths.length - 1) * 7;
-          let gx = label ? (label[2] > 0 ? s.x + label[0] : s.x + label[0] - total) : 0;
           const ty = label ? s.y + label[1] : 0;
           const status = s.state === 'closed' ? 'CLOSED' : s.meters > 0 ? `IN BUFFER · ${s.meters.toLocaleString('en-US')} M FROM THE FIRE LINE` : 'INSIDE THE FIRE PERIMETER';
           return (
@@ -278,19 +280,7 @@ export function MapSheet({ scene, filter, theme, intro, toolsShown, editing, res
               {showLabel && <>
                 <text className="sn halo" x={s.x + label[0]} y={ty} textAnchor={label[2] > 0 ? 'start' : 'end'}>{s.shelter.short}</text>
                 {shut && <text className={`ss halo ${s.state === 'closed' ? 'c' : 'x'}`} x={s.x + label[0]} y={ty + 13} textAnchor={label[2] > 0 ? 'start' : 'end'}>{status}</text>}
-                {s.kinds.map((k, i) => {
-                  const x = gx;
-                  gx += widths[i] + 7;
-                  const top = shut ? ty + 19.5 : ty + 16.5;
-                  return (
-                    <Fragment key={k.kind}>
-                      {!shut && <text className="lmk halo" x={x} y={ty + 13}><SvgO2 text={KINDS[k.kind as Kind].short} /></text>}
-                      {Array.from({ length: k.capacity }, (_, j) => (
-                        <rect key={j} className={`lamp${shut ? ' off' : j < k.used ? ' on' : ''}`} x={x + j * 10 + 0.5} y={top} width={7} height={7} rx={1} />
-                      ))}
-                    </Fragment>
-                  );
-                })}
+                {!shut && <text className="sc halo" x={s.x + label[0]} y={ty + 13} textAnchor={label[2] > 0 ? 'start' : 'end'}>{s.used}/{s.capacity} bays held</text>}
               </>}
             </g>
           );
