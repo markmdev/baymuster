@@ -42,12 +42,12 @@ test('the drill replay reads without JavaScript', () => {
   assert.ok(/<svg[\s\S]*class="scar/.test(readFileSync(join(dist, 'index.html'), 'utf8')), 'the prerendered map draws the diversions');
 });
 
-test('the replay opens on the map, the tally and the decisions, with codes, legend and plan tables one step away', () => {
+test('the replay markup keeps the tally and the decisions outside every disclosure, with codes, legend and plan tables inside one', () => {
   const html = readFileSync(join(dist, 'index.html'), 'utf8');
   assert.ok(!/<details[^>]*\sopen/.test(html), 'every disclosure ships closed');
   const first = visible(html.replace(/<details[\s\S]*?<\/details>|<section class="(printonly|sr)"[\s\S]*?<\/section>/g, ' '));
   for (const phrase of ['19', 'of 20 placed', '1 needs a decision', 'H-05', 'No dialysis transfer left in range', 'Scarcity diversions', 'Free now', 'Start live drill']) {
-    assert.ok(first.includes(phrase), `${phrase} stays on the first screen`);
+    assert.ok(first.includes(phrase), `${phrase} is outside every disclosure`);
   }
   for (const phrase of ['CAPACITY_EXHAUSTED', 'Fire perimeter, uncontrolled edge', 'Nearest-first would place', 'nearest was']) {
     assert.ok(html.includes(phrase) && !first.includes(phrase), `${phrase} sits behind a disclosure`);

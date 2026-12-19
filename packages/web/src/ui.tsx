@@ -175,7 +175,7 @@ export function Fold({ title, meta, className = '', children }: { title: ReactNo
   );
 }
 
-export function Popover({ label, icon, note, className = '', children }: { label: string; icon: IconName; note?: ReactNode; className?: string; children: ReactNode }) {
+export function Popover({ label, icon, group, note, className = '', children }: { label: string; icon: IconName; group: string; note?: ReactNode; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const toggle = useRef<HTMLElement>(null);
   const close = () => {
@@ -190,7 +190,7 @@ export function Popover({ label, icon, note, className = '', children }: { label
   });
   useWindowEvent('keydown', (e) => { if (e.key === 'Escape') close(); });
   return (
-    <details ref={ref} className={`pop ${className}`}>
+    <details ref={ref} name={group} className={`pop ${className}`}>
       <summary ref={toggle}><Icon name={icon} size={14} /><span>{label}</span>{note}</summary>
       <div className="pp" role="group" aria-label={label}>{children}</div>
     </details>

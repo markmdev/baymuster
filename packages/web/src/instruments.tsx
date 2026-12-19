@@ -1,4 +1,4 @@
-import { KINDS, KIND_ORDER, type Kind, type Plan, type SiteState } from './model.ts';
+import { KINDS, KIND_ORDER, scarcityMoves, type BayCount, type Kind, type Plan, type SiteState } from './model.ts';
 import { useTweenedNumber } from './shared-hooks/useTweenedNumber.ts';
 
 const byRef = (a: { ref: string }, b: { ref: string }) => a.ref.localeCompare(b.ref, 'en', { numeric: true });
@@ -11,7 +11,7 @@ export function Target({ size = 22 }: { size?: number }) {
   );
 }
 
-export function Muster({ plan }: { plan: Plan }) {
+export function Muster({ plan, bays }: { plan: Plan; bays: BayCount }) {
   const shown = useTweenedNumber(plan.placed);
   const cells = [
     ...[...plan.placements].sort(byRef).map((p) => ({ ref: p.ref, state: p.heldFor.length ? 'div' : 'on', note: `placed at ${p.to}${p.heldFor.length ? `, diverted to keep a bay for ${p.heldFor.join(' and ')}` : ''}` })),
@@ -22,9 +22,9 @@ export function Muster({ plan }: { plan: Plan }) {
   const side = Math.min(14, pitch - 4);
   const width = pitch * count - (pitch - side);
   const edge = (n: number) => Math.min(width, Math.max(0, n * pitch - (pitch - side) / 2));
-  const cap = !plan.confirmed && plan.upper > 0 ? plan.upper : null;
+  const cap = !plan.confirmed && plan.upper > 0 && plan.placed === plan.upper ? plan.upper : null;
   const naive = plan.greedy?.placed ?? null;
-  const diverted = plan.placements.filter((p) => p.heldFor.length > 0).length;
+  const diverted = scarcityMoves(plan).length;
   const flag = (x: number, hollow: boolean) => <path className={hollow ? 'ms-naive' : 'ms-cap'} d={`M${x - 4} 1h8l-4 6z`} />;
   return (
     <section className="muster" aria-label="Placement tally">
@@ -55,12 +55,12 @@ export function Muster({ plan }: { plan: Plan }) {
       </svg>
       <p className="ms-key">
         {plan.confirmed
-          ? <span><b>{plan.placed}</b> bays locked by the confirmed wave</span>
+          ? <><span><b>{plan.placed}</b> household{plan.placed === 1 ? '' : 's'} placed</span><span><b>{bays.held}</b> of <b>{bays.usable}</b> bays reserved</span></>
           : <>
               {cap !== null && <span><svg width="9" height="7" viewBox="0 0 8 6" aria-hidden="true"><path className="ms-cap" d="M0 0h8L4 6z" /></svg>Supply cap <b>{cap}</b></span>}
               {naive !== null && <span><svg width="9" height="7" viewBox="0 0 8 6" aria-hidden="true"><path className="ms-naive" d="M.8 .6h6.4L4 5.2z" /></svg>Nearest-first <b>{naive}</b></span>}
             </>}
-        {diverted > 0 && <span className="dv"><i />Diverted <b>{diverted}</b></span>}
+        {diverted > 0 && <span className="dv"><i />Scarcity diverted <b>{diverted}</b></span>}
       </p>
     </section>
   );

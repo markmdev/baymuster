@@ -12,7 +12,7 @@ The app was built by a coding agent working from the `aws-amplify` agent skill, 
 |---|---|
 | Install | `aws agent-toolkit add-skill --skill-name aws-amplify --agent claude-code --region us-east-1 --no-sign-request` |
 | Installed version | `v3` (`.aws-skill-metadata`), `SKILL.md` SHA-256 `14ff3d0279a0b3cd783ef6f13881cd97fbfe05a9ff7fe2bf0679a6974cfff551`, 98 reference files |
-| Local build | `npm test`: 37 backend tests, the production build, 20 site tests, on PostgreSQL 17.6 with PostGIS 3.5.3 |
+| Local build | `npm test`: 42 backend tests, the production build, 34 site tests, on PostgreSQL 17.6 with PostGIS 3.5.3 |
 | Hosted deploy | **Pending.** The first `aws amplifygen3 deploy` to `preview` has not run yet. Its deployment id, migration result and live URL go here. |
 
 What the skill changed in this repository:

@@ -33,6 +33,7 @@ export type Shelter = {
   at: LonLat;
   status: 'open' | 'closed';
   capacity: Partial<Record<Kind, number>>;
+  held: Partial<Record<Kind, number>> | null;
 };
 export type Household = { id: string | null; ref: string; needs: Kind[]; at: LonLat };
 export type Placement = {
@@ -96,7 +97,7 @@ export function sceneFromReplay(replay: any): Scene {
     fixture: replay.fixture_version,
     hazard: { id: null, label: replay.hazard.label, bufferMeters: replay.hazard.buffer_meters, ring: openRing(replay.hazard.geometry), buffer: openRing(replay.hazard.buffer_geometry) },
     shelters: replay.shelters.map((s: any): Shelter => ({
-      id: null, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status, capacity: s.capacity })),
+      id: null, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status, capacity: s.capacity, held: null })),
     households: replay.households.map((h: any): Household => ({ id: null, ref: h.case_ref, needs: h.needs, at: [h.lon, h.lat] })),
     plan: planFrom(replay.plan, () => null),
   };
@@ -147,7 +148,7 @@ export function sceneFromDrill(snapshot: any, plan: any): Scene {
       ring: openRing(snapshot.hazard.geometry), buffer: openRing(snapshot.hazard.buffer_geometry) },
     shelters: snapshot.shelters.map((s: any): Shelter => ({
       id: s.id, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status,
-      capacity: count(s.slots) })),
+      capacity: count(s.slots), held: count(s.slots.filter((slot: { held?: boolean }) => slot.held)) })),
     households: snapshot.households.map((h: any): Household => ({ id: h.id, ref: h.case_ref, needs: h.needs, at: [h.lon, h.lat] })),
     // WHY: once a wave is confirmed the database's assignments are the plan, so a reload shows what was dispatched and not a fresh proposal.
     plan: snapshot.assignments.some((a: any) => HOLDS_A_BAY.has(a.status)) ? confirmedPlan(snapshot, proposed, codeOf) : proposed,
@@ -161,8 +162,10 @@ export function sites(scene: Scene): SiteState[] {
   return scene.shelters.map((shelter) => {
     const excluded = scene.plan.excluded.find((x) => x.code === shelter.code);
     const rows = scene.plan.placements.filter((p) => p.to === shelter.code);
+    const reserved = scene.plan.confirmed ? shelter.held : null;
     const kinds = KIND_ORDER.filter((k) => shelter.capacity[k]).map((kind) => ({
-      kind, capacity: shelter.capacity[kind]!, used: rows.filter((p) => p.needs.includes(kind)).length }));
+      kind, capacity: shelter.capacity[kind]!,
+      used: reserved ? reserved[kind] ?? 0 : rows.reduce((n, p) => n + p.needs.filter((need) => need === kind).length, 0) }));
     return {
       shelter, rows, kinds,
       state: excluded ? (excluded.reason === 'SHELTER_CLOSED' ? 'closed' : 'buffer') : shelter.status === 'closed' ? 'closed' : 'open',
@@ -173,10 +176,21 @@ export function sites(scene: Scene): SiteState[] {
   });
 }
 
+export type BayCount = { held: number; usable: number };
+
+export function bayCount(siteList: SiteState[]): BayCount {
+  return {
+    held: siteList.reduce((n, s) => n + s.used, 0),
+    usable: siteList.filter((s) => s.state === 'open').reduce((n, s) => n + s.capacity, 0),
+  };
+}
+
 export type Scarcity = { holders: Placement[]; moves: Placement[] };
 
+export const scarcityMoves = (plan: Plan): Placement[] => plan.placements.filter((p) => p.heldFor.length > 0);
+
 export function scarcity(scene: Scene): Scarcity | null {
-  const moves = scene.plan.placements.filter((p) => p.heldFor.length > 0);
+  const moves = scarcityMoves(scene.plan);
   if (!moves.length) return null;
   const held = new Set(moves.flatMap((m) => m.heldFor));
   return { moves, holders: scene.plan.placements.filter((p) => held.has(p.ref)) };
@@ -203,7 +217,7 @@ export const FILTERS: { id: Filter; label: string }[] = [
   { id: 'dialysis_transfer', label: 'Dialysis' },
   { id: 'ada_cot', label: 'ADA cot' },
   { id: 'animal_bay', label: 'Service animal' },
-  { id: 'diverted', label: 'Diverted' },
+  { id: 'diverted', label: 'Scarcity diverted' },
   { id: 'unplaced', label: 'Unplaced' },
 ];
 
@@ -212,7 +226,7 @@ export function matchesFilter(scene: Scene, ref: string, filter: Filter | null):
   const placement = scene.plan.placements.find((p) => p.ref === ref);
   const unplaced = scene.plan.unplaced.find((u) => u.ref === ref);
   if (filter === 'unplaced') return Boolean(unplaced);
-  if (filter === 'diverted') return Boolean(placement?.from);
+  if (filter === 'diverted') return Boolean(placement && placement.heldFor.length > 0);
   return Boolean((placement ?? unplaced)?.needs.includes(filter));
 }
 

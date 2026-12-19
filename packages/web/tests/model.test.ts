@@ -63,6 +63,14 @@ test('filters pick households by need, diversion and unplaced state', () => {
   assert.equal(new Set(FILTERS.map((f) => f.id)).size, FILTERS.length);
 });
 
+test('the diverted filter and the strip count the same households: the scarcity diversions', () => {
+  const moves = scarcity(scene)!.moves.map((m) => m.ref).sort();
+  const filtered = scene.plan.placements.filter((p) => matchesFilter(scene, p.ref, 'diverted')).map((p) => p.ref).sort();
+  assert.ok(scene.plan.placements.some((p) => p.from && !p.heldFor.length), 'the replay has placements away from the nearest site that protect no one');
+  assert.deepEqual(filtered, moves);
+  assert.equal(FILTERS.find((f) => f.id === 'diverted')!.label, 'Scarcity diverted');
+});
+
 test('the command palette matches every typed word, in any order', () => {
   const commands = ['Close Santa Rosa Veterans Memorial Building', 'Move perimeter: wind shift south', 'Needs O2 power'].map((label) => ({ group: 'Replan', label, run: () => {} }));
   assert.deepEqual(searchCommands(commands, 'veterans close').map((c) => c.label), [commands[0].label]);
