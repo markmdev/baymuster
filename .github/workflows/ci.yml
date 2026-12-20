@@ -23,18 +23,19 @@ jobs:
           node-version: 26
           cache: npm
       - name: Start PostgreSQL 17 with PostGIS 3.5
+        timeout-minutes: 2
         run: |
           docker run --detach --name baymuster-postgres --publish 127.0.0.1:5439:5432 \
             --env POSTGRES_HOST_AUTH_METHOD=trust postgis/postgis:17-3.5 -c max_connections=200
-          for attempt in $(seq 1 30); do
-            docker exec baymuster-postgres psql -U postgres -h 127.0.0.1 -c 'select 1' > /dev/null 2>&1 && exit 0
+          until docker exec baymuster-postgres psql -U postgres -h 127.0.0.1 -c 'select 1' > /dev/null 2>&1; do
             sleep 2
           done
-          docker logs baymuster-postgres
-          exit 1
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm run build
       - name: Backend tests, then site tests against the production build
         run: npm run test -w @baymuster/local-backend && npm run test -w @baymuster/web
+      - name: PostgreSQL log
+        if: failure()
+        run: docker logs baymuster-postgres
