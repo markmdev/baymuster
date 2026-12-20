@@ -111,9 +111,33 @@ test('a confirmed wave counts households and reserved bays the way PostgreSQL ho
     assert.match(text, new RegExp(`${held.households} households placed`));
     assert.match(text, new RegExp(`${held.bays} of ${usable} bays reserved`));
     assert.doesNotMatch(text, /bays locked|Every bay is locked/);
+    assert.equal(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight), 0, 'the confirmed sheet is exactly as tall as the window');
     const matrix = (await page.getByRole('table', { name: /Shelter bays/ }).innerText()).replace(/\s+/g, ' ');
     for (const s of sites) assert.ok(matrix.includes(`${s.held}/${s.total}`), `site ${s.code} shows ${s.held}/${s.total}`);
   }
+  await page.context().close();
+});
+
+test('a confirmation the drill has outrun reserves nothing and says so in plain words', async () => {
+  const page = await open(DESKTOP);
+  await page.getByRole('button', { name: /Start live drill/ }).click();
+  await page.getByRole('button', { name: /Review wave/ }).click();
+  await page.getByRole('button', { name: /Confirm dispatch/ }).waitFor();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByRole('button', { name: 'Close Callinan Sports Center' }).click();
+  await other.getByRole('heading', { name: 'Closed Callinan Sports Center' }).waitFor();
+  await other.close();
+
+  await page.getByRole('button', { name: /Confirm dispatch/ }).click();
+  const alert = (await page.getByRole('alert').innerText()).trim();
+  assert.equal(alert, 'Nothing was reserved: the drill changed after this plan was built. Review the fresh plan below.');
+  const { rows: [stored] } = await stack.admin.query(
+    `select (select count(*)::int from public.dispatch_assignments where drill_id = $1) assignments,
+            (select count(*)::int from public.resource_reservations where drill_id = $1) reservations`, [drillOf(page)]);
+  assert.deepEqual(stored, { assignments: 0, reservations: 0 });
+  assert.match(await tally(page).innerText(), /Proposed · nothing reserved/i);
+  await page.getByRole('button', { name: /Review wave/ }).waitFor();
   await page.context().close();
 });
 

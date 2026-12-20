@@ -1,18 +1,17 @@
 import { useMemo, useState } from 'react';
 import { backendReady, persona } from '../backend.ts';
 import { BackendError, acceptHandoff, failureText, rows, rpc } from '../calls.ts';
-import { KIND_ORDER, findToken, type Kind } from '../model.ts';
+import { KINDS, KIND_ORDER, findToken, reasonText, type Kind } from '../model.ts';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWhileVisible } from '../shared-hooks/useWhileVisible.ts';
-import { Badge, Badges, Band, Icon, Markdown, ThemeButton, Token, useTheme } from '../ui.tsx';
+import { Badge, Badges, Band, Icon, ThemeButton, Token, useTheme } from '../ui.tsx';
 
 type Arrival = {
   assignment_id: string; intake_token: string; status: 'dispatched' | 'in_transit' | 'checked_in' | 'released';
   required_equipment_tags: Kind[]; allocated_slot_labels: string[]; checked_in_at: string | null; token_expires_at: string;
 };
 type Site = { code: string; name: string; public_address: string };
-type Brief = { title: string; version: number; body_markdown: string };
-type Desk = { site: Site; brief: Brief | null; arrivals: Arrival[] };
+type Desk = { site: Site; arrivals: Arrival[] };
 
 const REFRESH_MS = 15000;
 const simple = (a: Arrival) => (a.required_equipment_tags.length === 1 && a.required_equipment_tags[0] === 'general_cot' ? 1 : 0);
@@ -41,12 +40,11 @@ export function Intake() {
     void (async () => {
       try {
         await acceptHandoff(client, params, 'shelter');
-        const [arrivals, site, briefs] = await Promise.all([
+        const [arrivals, site] = await Promise.all([
           rpc<Arrival[]>(client, 'list_shelter_intake', { p_drill_id: drillId, p_shelter_id: shelterId }),
           rows<Site>(client, 'shelters', 'code,name,public_address', { id: shelterId! }),
-          rows<Brief>(client, 'incident_briefs', 'title,version,body_markdown', { shelter_id: shelterId! }),
         ]);
-        if (stillOpen()) setDesk({ site: site[0], brief: briefs[0] ?? null, arrivals });
+        if (stillOpen()) setDesk({ site: site[0], arrivals });
       } catch (e) {
         if (!stillOpen()) return;
         setProblem(e instanceof BackendError && (e.code === '42501' || e.status === 401)
@@ -66,11 +64,11 @@ export function Intake() {
     setProblem(null);
     try {
       const result = await rpc(client!, fn, { p_drill_id: drillId, p_shelter_id: shelterId, p_intake_token: arrival.intake_token });
-      if (result.code === 'TOKEN_EXPIRED') throw new BackendError(result.code, 200, `#${arrival.intake_token} has expired and cannot be checked in. Release its bay so dispatch can place the household again.`);
-      if (!result.ok) throw new BackendError(result.code, 200, `Not done: ${result.code}`);
+      if (result.code === 'TOKEN_EXPIRED') throw new BackendError(result.code, 200, `#${arrival.intake_token} has expired and cannot be checked in. Release its bay to return it to this shelter’s capacity.`);
+      if (!result.ok) throw new BackendError(result.code, 200, `Not done. ${reasonText(result.code)}.`);
       setFresh(fn === 'mark_intake_arrived' ? arrival.intake_token : null);
       await refresh();
-      setNote(fn === 'mark_intake_arrived' ? `#${arrival.intake_token} checked in` : `#${arrival.intake_token} released. Its bays are free again.`);
+      setNote(fn === 'mark_intake_arrived' ? `#${arrival.intake_token} checked in` : `#${arrival.intake_token} released. Its bays are back in this shelter’s capacity.`);
     } catch (e) {
       setProblem(failureText(e));
     } finally {
@@ -97,6 +95,7 @@ export function Intake() {
   const arrived = active.filter((a) => a.status === 'checked_in');
   const shown = new Set(findToken(active, find).map((a) => a.intake_token));
   const totals = KIND_ORDER.map((kind) => ({ kind, count: active.filter((a) => a.required_equipment_tags.includes(kind)).length })).filter((t) => t.count);
+  const prep = KIND_ORDER.map((kind) => ({ kind, count: waiting.filter((a) => a.required_equipment_tags.includes(kind)).length })).filter((p) => p.count);
 
   const row = (a: Arrival) => {
     const inside = a.status === 'checked_in';
@@ -131,12 +130,12 @@ export function Intake() {
           <div><p className="cap">Site</p><h1>{desk.site.name}</h1><p className="addr">{desk.site.public_address}</p></div>
           <div><p className="cap">Expected</p><p className="num">{waiting.length}</p></div>
           <div><p className="cap">Checked in</p><p className="num">{arrived.length}</p></div>
-          <div><p className="cap">Equipment to have ready</p><div className="preps">{totals.length ? totals.map((t) => <span key={t.kind}><Badge kind={t.kind} />× {t.count}</span>) : <span>Nothing held</span>}</div></div>
+          <div><p className="cap">Equipment reserved here</p><div className="preps">{totals.length ? totals.map((t) => <span key={t.kind}><Badge kind={t.kind} />× {t.count}</span>) : <span>Nothing reserved</span>}</div></div>
         </section>
         <p className="priv"><Icon name="shield" size={18} /><span><b>Tokens and equipment only.</b> Names, addresses and case notes stay with the county EOC. Match the token, prep the bay, don&rsquo;t ask for a diagnosis.</span></p>
         <div className="desk">
           <section className="arrs">
-            <label className="find"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a token: type the last three characters" aria-label="Find a token" autoComplete="off" /></label>
+            <label className="find"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Scan a pass or type the last 3" aria-label="Find a token" autoComplete="off" /></label>
             {(problem ?? stale) && <p className="alert" role="alert"><Icon name="alert" /><span>{problem ?? stale}</span></p>}
             {note && <div className="note" role="status"><Icon name="check" />{note}</div>}
             <div className="board">
@@ -147,15 +146,15 @@ export function Intake() {
               {active.length > 0 && shown.size === 0 && <p className="empty">No token here matches &ldquo;{find}&rdquo;.</p>}
             </div>
           </section>
-          {desk.brief && (
-            <aside className="brief">
-              <div className="bh">
-                <div style={{ flex: 1 }}><h2>{desk.brief.title}</h2><p className="v">v{desk.brief.version} · this site only</p></div>
-                <button className="btn sec" onClick={() => window.print()}><Icon name="print" />Print brief</button>
-              </div>
-              <Markdown text={desk.brief.body_markdown} />
-            </aside>
-          )}
+          <aside className="brief">
+            <div className="bh">
+              <div style={{ flex: 1 }}><h2>Before arrivals</h2><p className="v">{desk.site.name} · bays reserved for this wave</p></div>
+              <button className="btn sec" onClick={() => window.print()}><Icon name="print" />Print</button>
+            </div>
+            {prep.length > 0
+              ? <ul>{prep.map((p) => <li key={p.kind}><Badge kind={p.kind} /><span>{KINDS[p.kind].prep}<small>{p.count} expected</small></span></li>)}</ul>
+              : <p>{active.length ? 'Everyone expected here has checked in.' : 'No bay is reserved at this site in the confirmed wave.'}</p>}
+          </aside>
         </div>
       </div>
     </div>

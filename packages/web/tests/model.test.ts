@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { closeRing, COUNTY_VIEW, fitProjection, focusBounds, graticule, mapModel, ringAreaKm2, scaleRing } from '../src/geo.ts';
 import {
-  diffPlans, findToken, FILTERS, km, matchesFilter, reasonText, scarcity, sceneFromDrill, sceneFromReplay, searchCommands, sites, tokenParts, type Plan,
+  diffPlans, findToken, FILTERS, km, matchesFilter, planWords, qrPayload, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites, tokenParts, type Plan,
 } from '../src/model.ts';
 
 const replay = JSON.parse(readFileSync(new URL('../src/data/replay.json', import.meta.url), 'utf8'));
@@ -71,12 +71,12 @@ test('the diverted filter and the strip count the same households: the scarcity 
   assert.equal(FILTERS.find((f) => f.id === 'diverted')!.label, 'Scarcity diverted');
 });
 
-test('the command palette matches every typed word, in any order', () => {
-  const commands = ['Close Santa Rosa Veterans Memorial Building', 'Move perimeter: wind shift south', 'Needs O2 power'].map((label) => ({ group: 'Replan', label, run: () => {} }));
-  assert.deepEqual(searchCommands(commands, 'veterans close').map((c) => c.label), [commands[0].label]);
-  assert.deepEqual(searchCommands(commands, 'o₂').map((c) => c.label), [commands[2].label]);
-  assert.equal(searchCommands(commands, '').length, 3);
-  assert.equal(searchCommands(commands, 'chat with ai').length, 0);
+test('a proposal never borrows the words of a reservation', () => {
+  const proposed = planWords(scene.plan);
+  const reserved = planWords({ ...scene.plan, confirmed: true });
+  for (const text of Object.values(proposed)) assert.doesNotMatch(text, /held|Free now|Confirmed/i, text);
+  assert.match(proposed.state, /^Proposed/);
+  assert.deepEqual([reserved.bays, reserved.free], ['reserved', 'Free now']);
 });
 
 test('find a token works from the last three characters, with or without the dash', () => {
@@ -86,6 +86,16 @@ test('find a token works from the last three characters, with or without the das
   assert.equal(findToken(rows, '').length, 2);
   assert.equal(findToken(rows, 'zzz').length, 0);
   assert.deepEqual(tokenParts('BM-6AG9VS'), ['BM-6AG', '9VS']);
+});
+
+test('the QR payload a boarding pass shows finds that arrival and no other', () => {
+  const rows = [{ intake_token: 'BM-6AG9VS' }, { intake_token: 'BM-D175TC' }];
+  assert.equal(qrPayload('BM-6AG9VS'), 'BAYMUSTER:BM-6AG9VS');
+  for (const row of rows) {
+    assert.deepEqual(findToken(rows, qrPayload(row.intake_token)), [row]);
+    assert.deepEqual(findToken(rows, ` ${qrPayload(row.intake_token).toLowerCase()}\n`), [row]);
+  }
+  assert.equal(findToken(rows, qrPayload('BM-000000')).length, 0);
 });
 
 test('reason codes read as plain sentences and distances as kilometres', () => {
@@ -153,6 +163,9 @@ test('a drill with a confirmed wave is drawn from its stored assignments, not fr
     [['H-01', 'B', 'A', 'BM-H1000', ['H-02'], 3000], ['H-02', 'A', null, 'BM-H2000', [], 7000]]);
   assert.deepEqual(plan.unplaced.map((u) => [u.ref, u.code]), [['H-03', 'BAY_RELEASED'], ['H-05', 'CAPACITY_EXHAUSTED:dialysis_transfer']]);
   assert.equal(reasonText('BAY_RELEASED'), 'Bay released at the intake desk');
+  const released = plan.unplaced.find((u) => u.ref === 'H-03')!.detail;
+  assert.match(released, /back to the shelter’s capacity/);
+  assert.doesNotMatch(released, /again soon|new pass|re-dispatch|will be placed/i);
 
   const before = sceneFromDrill({ ...snapshot, assignments: [] }, rest).plan;
   assert.deepEqual([before.confirmed, before.placed, before.placements.map((p) => p.token)], [false, 1, [null]]);

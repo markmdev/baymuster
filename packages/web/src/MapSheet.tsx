@@ -3,7 +3,7 @@ import type { FeatureCollection, LineString, MultiPolygon, Point as GeoPoint } f
 import type { StyleSpecification } from 'maplibre-gl';
 import baseText from './data/sonoma-base.geojson?raw';
 import { COUNTY_VIEW, edgeTicks, fitProjection, focusBounds, graticule, mapModel, pathOf, scaleRing, splinePath, type Bounds, type Pad, type Point, type Projection } from './geo.ts';
-import type { Filter, LonLat, Scene } from './model.ts';
+import { planWords, type Filter, type LonLat, type Scene } from './model.ts';
 import { useElementSize } from './shared-hooks/useElementSize.ts';
 import { useTweenedRing } from './shared-hooks/useTweenedRing.ts';
 import { useVectorMap } from './shared-hooks/useVectorMap.ts';
@@ -280,7 +280,7 @@ export function MapSheet({ scene, filter, hot, theme, intro, toolsShown, editing
               {showLabel && <>
                 <text className="sn halo" x={s.x + label[0]} y={ty} textAnchor={label[2] > 0 ? 'start' : 'end'}>{s.shelter.short}</text>
                 {shut && <text className={`ss halo ${s.state === 'closed' ? 'c' : 'x'}`} x={s.x + label[0]} y={ty + 13} textAnchor={label[2] > 0 ? 'start' : 'end'}>{status}</text>}
-                {!shut && <text className="sc halo" x={s.x + label[0]} y={ty + 13} textAnchor={label[2] > 0 ? 'start' : 'end'}>{s.used}/{s.capacity} bays held</text>}
+                {!shut && <text className="sc halo" x={s.x + label[0]} y={ty + 13} textAnchor={label[2] > 0 ? 'start' : 'end'}>{s.used}/{s.capacity} bays {planWords(scene.plan).bays}</text>}
               </>}
             </g>
           );

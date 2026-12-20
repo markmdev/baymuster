@@ -2,12 +2,12 @@ export type Kind = 'oxygen_bay' | 'ada_cot' | 'dialysis_transfer' | 'animal_bay'
 export type LonLat = [number, number];
 
 export const KIND_ORDER: Kind[] = ['oxygen_bay', 'ada_cot', 'dialysis_transfer', 'animal_bay', 'general_cot'];
-export const KINDS: Record<Kind, { short: string; label: string }> = {
-  oxygen_bay: { short: 'O2', label: 'Powered O2 bay' },
-  ada_cot: { short: 'ADA', label: 'ADA cot' },
-  dialysis_transfer: { short: 'DIA', label: 'Dialysis transfer' },
-  animal_bay: { short: 'SVC', label: 'Service-animal bay' },
-  general_cot: { short: 'COT', label: 'General cot' },
+export const KINDS: Record<Kind, { short: string; label: string; prep: string }> = {
+  oxygen_bay: { short: 'O2', label: 'Powered O2 bay', prep: 'Check power at the outlet' },
+  ada_cot: { short: 'ADA', label: 'ADA cot', prep: 'Clear a lift path to the cot' },
+  dialysis_transfer: { short: 'DIA', label: 'Dialysis transfer', prep: 'Confirm the dialysis transport contact' },
+  animal_bay: { short: 'SVC', label: 'Service-animal bay', prep: 'Keep the bay clear for a service animal' },
+  general_cot: { short: 'COT', label: 'General cot', prep: 'Set up the cot' },
 };
 
 const REASONS: Record<string, string> = {
@@ -15,7 +15,13 @@ const REASONS: Record<string, string> = {
   SHELTER_IN_HAZARD_BUFFER: 'Only compatible site is inside the warning buffer',
   NO_COMPATIBLE_BUNDLE: 'No site offers this combination of equipment',
   BAY_RELEASED: 'Bay released at the intake desk',
-  BAY_OPENED: 'A bay opened after this wave was confirmed',
+  BAY_OPENED: 'Not in the confirmed wave',
+  INVALID_POLYGON: 'The outline crosses itself',
+  POLYGON_TOO_LARGE: 'That perimeter is larger than 1,500 km²',
+  POLYGON_TOO_COMPLEX: 'The outline has too many points',
+  TOKEN_EXPIRED: 'This token has expired',
+  TOKEN_NOT_EXPECTED_HERE: 'This token is not waiting at this desk',
+  TOKEN_NOT_ACTIVE_HERE: 'This token no longer holds a bay at this desk',
 };
 
 export function reasonText(code: string): string {
@@ -127,8 +133,8 @@ function confirmedPlan(snapshot: any, rest: Plan, codeOf: (id: string | null) =>
     unplaced: [
       ...rest.unplaced,
       ...rest.placements.map((p): Unplaced => (released.has(p.householdId!)
-        ? { ref: p.ref, needs: p.needs, code: 'BAY_RELEASED', detail: 'The intake desk released this household’s bay, so it is no longer part of the confirmed wave.' }
-        : { ref: p.ref, needs: p.needs, code: 'BAY_OPENED', detail: 'A released bay now fits this household. It was not part of the confirmed wave.' })),
+        ? { ref: p.ref, needs: p.needs, code: 'BAY_RELEASED', detail: 'The intake desk released this household’s bay back to the shelter’s capacity. This drill confirms one wave, so the household is not placed again.' }
+        : { ref: p.ref, needs: p.needs, code: 'BAY_OPENED', detail: 'A bay released at an intake desk would now fit this household. This drill confirms one wave, so nothing is reserved for it.' })),
     ].sort(byRef),
   };
 }
@@ -177,6 +183,12 @@ export function sites(scene: Scene): SiteState[] {
 }
 
 export type BayCount = { held: number; usable: number };
+
+export type PlanWords = { state: string; bays: string; free: string; unplaced: string };
+
+export const planWords = (plan: Plan): PlanWords => (plan.confirmed
+  ? { state: 'Confirmed · bays reserved', bays: 'reserved', free: 'Free now', unplaced: 'Not placed in this wave' }
+  : { state: 'Proposed · nothing reserved', bays: 'proposed', free: 'Free after plan', unplaced: 'Needs a decision' });
 
 export function bayCount(siteList: SiteState[]): BayCount {
   return {
@@ -239,14 +251,12 @@ export const PRIORITY_ORDERS: { id: string; label: string; order: Kind[] }[] = [
   { id: 'access', label: 'ADA > Service animal > O2', order: ['ada_cot', 'animal_bay', 'oxygen_bay', 'dialysis_transfer', 'general_cot'] },
 ];
 
-export type Command = { group: string; label: string; run: () => void };
+const QR_PREFIX = 'BAYMUSTER:';
 
-export function searchCommands(commands: Command[], query: string): Command[] {
-  const words = query.toLowerCase().replace(/₂/g, '2').split(/\s+/).filter(Boolean);
-  return commands.filter((c) => words.every((w) => `${c.group} ${c.label}`.toLowerCase().includes(w)));
-}
+export const qrPayload = (token: string) => `${QR_PREFIX}${token}`;
 
 export function findToken<T extends { intake_token: string }>(rows: T[], typed: string): T[] {
-  const q = typed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const text = typed.trim().toUpperCase();
+  const q = (text.startsWith(QR_PREFIX) ? text.slice(QR_PREFIX.length) : text).replace(/[^A-Z0-9]/g, '');
   return q ? rows.filter((r) => r.intake_token.replace('-', '').includes(q)) : rows;
 }

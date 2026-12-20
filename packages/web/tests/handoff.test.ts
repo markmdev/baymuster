@@ -9,8 +9,9 @@ import { chromium, type Page } from 'playwright';
 import { build } from 'vite';
 import { createSite } from '../../local-backend/src/site.ts';
 import { KEY, startStack } from '../../local-backend/tests/support.ts';
+import { KINDS, KIND_ORDER, qrPayload, type Kind } from '../src/model.ts';
 
-test('confirmed reloads are read-only and each deliberate handoff admits just one isolated browser', async (t) => {
+test('confirmed reloads are read-only, and every receiving shelter and any placed household gets a deliberate handoff that admits just one isolated browser', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'baymuster-web-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const site = createSite({ directory, config: {} });
@@ -78,10 +79,23 @@ test('confirmed reloads are read-only and each deliberate handoff admits just on
     assert.equal(await page.locator('[aria-label^="Token "]').count(), 0);
   }
 
-  for (const [index, target] of ['shelter', 'household'].entries()) {
+  const { rows: placed }: { rows: { code: string; shelter_id: string; case_ref: string; needs: Kind[]; held_for: string[] }[] } = await stack.admin.query(
+    `select s.code, a.shelter_id, h.case_ref, h.needs, a.held_for from public.dispatch_assignments a
+       join public.shelters s on s.id = a.shelter_id join public.household_registry h on h.id = a.household_id
+      where a.drill_id = $1 order by s.code, h.case_ref`, [drillId]);
+  const receiving = [...new Set(placed.map((p) => p.code))];
+  assert.deepEqual(receiving, ['A', 'B', 'C', 'D', 'E']);
+  const featured = new Set(placed.flatMap((p) => p.held_for));
+  const ordinary = placed.findLast((p) => !featured.has(p.case_ref) && p.held_for.length === 0)!;
+  assert.ok(!['A', 'B'].includes(ordinary.code), 'the household handoff is one the old sample menu never offered');
+  assert.equal(await dispatch.getByRole('button', { name: /^Create link · Shelter [A-E] intake desk$/ }).count(), receiving.length);
+  assert.equal(await dispatch.getByRole('button', { name: /^Create link · H-\d+ boarding pass$/ }).count(), placed.length);
+
+  const handoffs: ['shelter' | 'household', string][] = [...receiving.map((code): ['shelter', string] => ['shelter', code]), ['household', ordinary.case_ref]];
+  for (const [index, [target, name]] of handoffs.entries()) {
     const intake = target === 'shelter';
-    const label = intake ? /intake desk/ : /boarding pass/;
-    await dispatch.getByRole('button', { name: label }).first().click();
+    const label = new RegExp(intake ? `Shelter ${name} intake desk` : `${name} boarding pass`);
+    await dispatch.getByRole('button', { name: label }).click();
     const link = dispatch.getByRole('link', { name: label });
     await link.waitFor();
     const url = new URL((await link.getAttribute('href'))!, origin);
@@ -93,7 +107,8 @@ test('confirmed reloads are read-only and each deliberate handoff admits just on
     await dispatch.reload();
     await confirmed.waitFor();
     await dispatch.getByText(/1 unused/).waitFor();
-    const pending = dispatch.getByRole('button', { name: label }).first();
+    const pending = dispatch.getByRole('button', { name: label });
+    assert.match((await pending.getAttribute('aria-label'))!, /^New link/);
     for (const width of [390, 1440]) {
       await dispatch.setViewportSize({ width, height: 900 });
       await pending.hover();
@@ -119,7 +134,8 @@ test('confirmed reloads are read-only and each deliberate handoff admits just on
     const { rows }: { rows: Record<string, string | null>[] } = await stack.admin.query(
       `select m.role, m.shelter_id, m.household_id from public.drill_invites i
         join public.drill_memberships m on m.drill_id = i.drill_id and m.user_id = i.used_by
-        where i.drill_id = $1 and i.role = $2`, [drillId, intake ? 'shelter_supervisor' : 'resident']);
+        where i.drill_id = $1 and i.role = $2 and coalesce(i.shelter_id, i.household_id) = $3`,
+      [drillId, intake ? 'shelter_supervisor' : 'resident', params.get(target)]);
     assert.deepEqual(rows, [{ role: intake ? 'shelter_supervisor' : 'resident',
       shelter_id: params.get('shelter'), household_id: params.get('household') }]);
     const assignments: Record<string, string>[] = (await stack.admin.query(
@@ -128,6 +144,17 @@ test('confirmed reloads are read-only and each deliberate handoff admits just on
     assert.ok(allowed.length > 0 && allowed.length < assignments.length);
     const tokens = page.locator('[aria-label^="Token "]');
     assert.equal(await tokens.count(), allowed.length);
+    if (intake) {
+      const here = placed.filter((p) => p.code === name);
+      assert.equal(allowed.length, here.length);
+      const expected = KIND_ORDER.filter((kind) => here.some((p) => p.needs.includes(kind))).map((kind) => KINDS[kind].label);
+      assert.deepEqual(await page.locator('aside.brief li svg').evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label'))), expected,
+        `Shelter ${name} prepares only the equipment reserved there`);
+      await page.getByLabel('Find a token').fill(qrPayload(allowed[0].intake_token));
+      assert.deepEqual(await page.locator('article.arr:visible [aria-label^="Token "]').evaluateAll((found) => found.map((f) => f.getAttribute('aria-label'))),
+        [`Token ${allowed[0].intake_token}`], 'a scanned pass finds its own arrival');
+      await page.getByLabel('Find a token').fill('');
+    }
     page.removeAllListeners('response');
     const body = await page.locator('body').innerHTML();
     assert.ok(payloads.length >= 2);
@@ -143,36 +170,38 @@ test('confirmed reloads are read-only and each deliberate handoff admits just on
     await dispatch.reload();
     await confirmed.waitFor();
     assert.equal(await dispatch.getByText(/unused/).count(), 0);
+    assert.match((await dispatch.getByRole('button', { name: label }).getAttribute('aria-label'))!, /^Create link/, 'a spent link leaves a fresh Create link');
     assert.deepEqual(await counts(), { issued: index + 1, spent: index + 1 });
   }
-  assert.equal(mints, 2);
+  const made = handoffs.length;
+  assert.equal(mints, made);
 
-  await dispatch.getByRole('button', { name: /intake desk/ }).first().click();
+  await dispatch.getByRole('button', { name: /Shelter E intake desk/ }).click();
   const [desk] = await Promise.all([
     dispatch.context().waitForEvent('page'),
-    dispatch.getByRole('link', { name: /intake desk/ }).click(),
+    dispatch.getByRole('link', { name: /Shelter E intake desk/ }).click(),
   ]);
   await desk.getByText(/Signed in as intake supervisor/).waitFor();
   await desk.close();
   await dispatch.reload();
   await confirmed.waitFor();
-  assert.equal(mints, 3, 'opening a link must never mint a replacement');
-  assert.deepEqual(await counts(), { issued: 3, spent: 3 });
+  assert.equal(mints, made + 1, 'opening a link must never mint a replacement');
+  assert.deepEqual(await counts(), { issued: made + 1, spent: made + 1 });
 
   await stack.admin.query(
     `insert into public.drill_invites (drill_id, role, shelter_id, token_hash, created_by, expires_at)
        select s.drill_id, 'shelter_supervisor', s.id, sha256(uuid_send(gen_random_uuid())), d.created_by, d.expires_at
-       from public.shelters s join public.drills d on d.id = s.drill_id cross join generate_series(1, 47)
-       where s.drill_id = $1 and s.code = 'A'`, [drillId]);
+       from public.shelters s join public.drills d on d.id = s.drill_id cross join generate_series(1, $2::int)
+       where s.drill_id = $1 and s.code = 'A'`, [drillId, 49 - made]);
   await dispatch.reload();
   await confirmed.waitFor();
-  await dispatch.getByText('47 unused').waitFor();
-  assert.equal(mints, 3);
-  await dispatch.getByRole('button', { name: /boarding pass/ }).click();
+  await dispatch.getByText(`${49 - made} unused`).waitFor();
+  assert.equal(mints, made + 1);
+  await dispatch.getByRole('button', { name: /boarding pass/ }).first().click();
   const alert = dispatch.getByRole('alert');
   await alert.waitFor();
   assert.match(await alert.innerText(), /50 links/);
   assert.ok(await confirmed.isVisible());
-  assert.deepEqual(await counts(), { issued: 50, spent: 3 });
+  assert.deepEqual(await counts(), { issued: 50, spent: made + 1 });
   assert.deepEqual(issues, []);
 });

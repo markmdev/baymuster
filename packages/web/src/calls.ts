@@ -79,7 +79,7 @@ export function failureText(error: unknown): string {
     if (error.status === 0 || error.code === 'REQUEST_FAILED') return 'The backend did not answer. Check your connection and try again.';
     if (error.code === '42501') return 'This sign-in is not allowed to do that.';
     if (error.status === 429) return 'Too many requests right now. Wait a moment and try again.';
-    return `${error.message} (${error.code})`;
+    return error.message;
   }
   return error instanceof Error ? error.message : 'Something went wrong.';
 }

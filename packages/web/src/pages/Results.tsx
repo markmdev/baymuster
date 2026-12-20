@@ -1,7 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import proof from '../data/proof.json';
-import { backendReady, persona } from '../backend.ts';
-import { BackendError, failureText, rpc, startLiveDrill, type LiveDrill } from '../calls.ts';
 import { Band, Icon, ThemeButton, useTheme } from '../ui.tsx';
 
 const PERSONAS: Record<string, string> = {
@@ -10,7 +8,6 @@ const PERSONAS: Record<string, string> = {
 };
 
 const Row = ({ label, children }: { label: string; children: ReactNode }) => <div className="dl"><dt>{label}</dt><i /><dd>{children}</dd></div>;
-const percentile = (values: number[], p: number) => [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.ceil((p / 100) * values.length) - 1)];
 
 function TwoBay() {
   const house = (x: number, y: number, label: string, stranded = false) => (
@@ -39,34 +36,6 @@ function TwoBay() {
           {site(40, 114, 'A', '1 O2 bay · 1 ADA cot')}{site(214, 114, 'B', '1 O2 bay')}
         </svg>
       </figure>
-    </div>
-  );
-}
-
-function Measure() {
-  const [state, setState] = useState<{ text: string; busy: boolean }>({ text: '', busy: false });
-  const client = useMemo(() => (backendReady && typeof window !== 'undefined' ? persona('measure') : null), []);
-  const drillRef = useRef<LiveDrill | null>(null);
-  const run = async () => {
-    setState({ text: drillRef.current ? 'Timing 10 previews…' : 'Starting a throwaway drill…', busy: true });
-    try {
-      const drill = (drillRef.current ??= await startLiveDrill(client!));
-      const times: number[] = [];
-      for (let i = 0; i < 10; i++) {
-        const started = performance.now();
-        const preview = await rpc(client!, 'preview_dispatch_wave', { p_drill_id: drill.drill_id, p_hazard_id: drill.hazard_id });
-        if (!preview.ok) throw new BackendError(preview.code, 200, `The planner refused the request: ${preview.code}`);
-        times.push(performance.now() - started);
-      }
-      setState({ text: `From this browser, 10 previews: median ${percentile(times, 50).toFixed(0)} ms · slowest ${Math.max(...times).toFixed(0)} ms`, busy: false });
-    } catch (e) {
-      setState({ text: failureText(e), busy: false });
-    }
-  };
-  return (
-    <div className="meas">
-      <button className="btn sec" onClick={() => void run()} disabled={!client || state.busy}>Measure 10 previews now</button>
-      <output aria-live="polite">{client ? state.text : backendReady ? 'Enable JavaScript to time live previews.' : 'Needs the live backend.'}</output>
     </div>
   );
 }
@@ -145,14 +114,13 @@ export function Results() {
               <Row label="Planner with TEMP revoked">{p.no_temp_privilege.preview_placed} placed · no temporary tables</Row>
               <Row label="Public replay, read signed out">{p.public_replay.placed} placed · {p.public_replay.private_fields_found} private fields</Row>
             </dl>
-            <p className="fine">Loopback only: no network, TLS or cold wake. The button below times this browser against whichever backend this page was built for.</p>
-            <Measure />
+            <p className="fine">Loopback only: no network, TLS or cold wake. The hosted timings are in the cost table below.</p>
           </section>
           <section className="rsec wide">
             <h2>Cost</h2>
             <p>Built for AWS Amplify Gen 3 on the Basic plan, which is $0 a month. The judged build uses no S3, Bedrock, Route 53 or server-side rendering on the hot path: a static site calls the Gen 3 Data API, and briefs live in the same Postgres as everything else.</p>
             <div className="arch">
-              <div><span className="cap">Site</span><b>Static files on the Amplify CDN</b><span>Four prerendered pages. The replay reads with JavaScript off. Fonts and the county outline ship with the site.</span></div>
+              <div><span className="cap">Site</span><b>Static files on the Amplify CDN</b><span>Four routes, two prerendered. The replay and this page read with JavaScript off. Fonts and the county outline ship with the site.</span></div>
               <div><span className="cap">Sign-in</span><b>Managed auth, no login wall</b><span>Start live drill signs a throwaway visitor up. Each intake desk and boarding pass is its own signed-in person.</span></div>
               <div><span className="cap">Data</span><b>One PostgreSQL 17 database</b><span>PostGIS geography, row-level security, the planner and the atomic bay lock all run in SQL behind /rest/rpc.</span></div>
             </div>
