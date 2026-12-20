@@ -55,13 +55,15 @@ test('the replay markup keeps the tally and the decisions outside every disclosu
   }
 });
 
-test('the replay never words its proposal as a reservation or shows a raw reason code', () => {
+const pending: Promise<void>[] = [];
+
+pending.push(test('the replay never words its proposal as a reservation or shows a raw reason code', () => {
   const html = readFileSync(join(dist, 'index.html'), 'utf8');
   for (const phrase of ['bays held', 'Bay held', 'Free now', 'hold a bay', 'CAPACITY_EXHAUSTED', 'state version', 'Reason codes']) {
     assert.ok(!html.includes(phrase), `${phrase} is not in the replay`);
   }
   assert.ok(html.includes('bays proposed') && html.includes('Bay proposed'));
-});
+}));
 
 test('the proof page reads without JavaScript', () => {
   const text = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
@@ -69,7 +71,7 @@ test('the proof page reads without JavaScript', () => {
   assert.ok(!text.includes('Measure 10 previews'), 'the proof page starts no drill of its own');
 });
 
-test('the proof receipt lists every migration in the repository by name and content hash', () => {
+pending.push(test('the proof receipt lists every migration in the repository by name and content hash', () => {
   const directory = new URL('../../../migrations/', import.meta.url);
   const onDisk = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()
     .map((name) => `${name} ${createHash('sha256').update(readFileSync(new URL(name, directory), 'utf8')).digest('hex').slice(0, 12)}`);
@@ -78,13 +80,13 @@ test('the proof receipt lists every migration in the repository by name and cont
   assert.deepEqual(proof.platform.migrations, onDisk);
   const page = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
   assert.ok(page.includes(`The same ${onDisk.length} migrations`), 'the proof page counts the migrations in the repository');
-});
+}));
 
-test('exactly the pages the proof page calls prerendered ship with their content', () => {
+pending.push(test('exactly the pages the proof page calls prerendered ship with their content', () => {
   const drawn = ['index.html', 'intake/index.html', 'pass/index.html', 'results/index.html']
     .filter((page) => !/<div id="root">\s*<\/div>/.test(readFileSync(join(dist, page), 'utf8')));
   assert.deepEqual(drawn, ['index.html', 'results/index.html']);
-});
+}));
 
 test('nothing in the build leaks a machine path, a private field, or a third-party font host', () => {
   for (const path of files(dist).filter((f) => /\.(html|js|css|json|svg)$/.test(f))) {
@@ -106,3 +108,5 @@ test('the routes from the deploy config serve each persona page, and unknown pat
   assert.equal(new Set([titles['/'], titles['/intake'], titles['/pass'], titles['/results']]).size, 4, JSON.stringify(titles));
   assert.equal(titles['/no-such-page'], titles['/']);
 });
+
+await Promise.all(pending);

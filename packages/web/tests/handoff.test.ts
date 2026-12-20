@@ -11,7 +11,7 @@ import { createSite } from '../../local-backend/src/site.ts';
 import { KEY, startStack } from '../../local-backend/tests/support.ts';
 import { KINDS, KIND_ORDER, qrPayload, type Kind } from '../src/model.ts';
 
-test('confirmed reloads are read-only, and every receiving shelter and every placed household gets its own handoff that admits just one isolated browser', async (t) => {
+await test('confirmed reloads are read-only, and every receiving shelter and every placed household gets its own handoff that admits just one isolated browser', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'baymuster-web-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const site = createSite({ directory, config: {} });

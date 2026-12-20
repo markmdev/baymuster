@@ -175,7 +175,9 @@ test('a confirmed wave counts households and reserved bays the way PostgreSQL ho
   await page.context().close();
 });
 
-test('a confirmation the drill has outrun reserves nothing and says so in plain words', async () => {
+const pending: Promise<void>[] = [];
+
+pending.push(test('a confirmation the drill has outrun reserves nothing and says so in plain words', async () => {
   const page = await open(DESKTOP);
   await page.getByRole('button', { name: /Start live drill/ }).click();
   await page.getByRole('button', { name: /Review wave/ }).click();
@@ -193,9 +195,9 @@ test('a confirmation the drill has outrun reserves nothing and says so in plain 
   assert.match(await tally(page).innerText(), /Proposed · nothing reserved/i);
   await page.getByRole('button', { name: /Review wave/ }).waitFor();
   await page.context().close();
-});
+}));
 
-test('a confirmation that lost only the version race reserves nothing, and the retry submits the version its fresh plan was built on', async () => {
+pending.push(test('a confirmation that lost only the version race reserves nothing, and the retry submits the version its fresh plan was built on', async () => {
   const page = await open(DESKTOP);
   await page.getByRole('button', { name: /Start live drill/ }).click();
   await page.getByRole('button', { name: /Review wave/ }).click();
@@ -232,9 +234,9 @@ test('a confirmation that lost only the version race reserves nothing, and the r
   assert.equal(await page.getByRole('alert').count(), 0);
   assert.deepEqual(await stored(drillId), { waves: 1, assignments: 19, held: 22 });
   await page.context().close();
-});
+}));
 
-test('a confirmation that lost to another window shows that window’s confirmed wave and says this attempt changed nothing', async () => {
+pending.push(test('a confirmation that lost to another window shows that window’s confirmed wave and says this attempt changed nothing', async () => {
   const page = await open(DESKTOP);
   await page.getByRole('button', { name: /Start live drill/ }).click();
   await page.getByRole('button', { name: /Review wave/ }).click();
@@ -262,9 +264,9 @@ test('a confirmation that lost to another window shows that window’s confirmed
   assert.equal(await page.getByRole('button', { name: /Review wave|Confirm dispatch/ }).count(), 0);
   assert.deepEqual(await stored(drillId), before, 'the losing attempt wrote nothing');
   await page.context().close();
-});
+}));
 
-test('releasing the last bay leaves the drill on its one confirmed wave, with nothing to review and a fresh drill on offer', async () => {
+pending.push(test('releasing the last bay leaves the drill on its one confirmed wave, with nothing to review and a fresh drill on offer', async () => {
   const page = await open(DESKTOP);
   await page.getByRole('button', { name: /Start live drill/ }).click();
   await page.getByRole('button', { name: /Review wave/ }).waitFor();
@@ -308,9 +310,9 @@ test('releasing the last bay leaves the drill on its one confirmed wave, with no
   }
   assert.deepEqual(await stored(drillId), after);
   await page.context().close();
-});
+}));
 
-test('an open dispatch page rechecks the wave before it issues a pass or prints, so a released bay gets neither', async () => {
+pending.push(test('an open dispatch page rechecks the wave before it issues a pass or prints, so a released bay gets neither', async () => {
   const page = await open(DESKTOP);
   let mints = 0;
   page.on('request', (r) => { if (r.url().endsWith('/create_drill_invite')) mints++; });
@@ -355,9 +357,9 @@ test('an open dispatch page rechecks the wave before it issues a pass or prints,
   await page.getByRole('heading', { name: /Wave confirmed · 17 households placed/ }).waitFor();
   assert.equal(mints, 1);
   await page.context().close();
-});
+}));
 
-test('a second dispatch window that returns to focus shows a link the first window just created, and the first keeps its link', async () => {
+pending.push(test('a second dispatch window that returns to focus shows a link the first window just created, and the first keeps its link', async () => {
   const page = await open(DESKTOP);
   await page.getByRole('button', { name: /Start live drill/ }).click();
   await confirm(page);
@@ -385,9 +387,9 @@ test('a second dispatch window that returns to focus shows a link the first wind
   const { rows: [invites] } = await stack.admin.query('select count(*)::int issued from public.drill_invites where drill_id = $1', [drillOf(page)]);
   assert.equal(invites.issued, 1, 'no replacement was issued');
   await page.context().close();
-});
+}));
 
-test('both printed sheets describe the perimeter and priority the dispatcher chose, never the seeded brief', async () => {
+pending.push(test('both printed sheets describe the perimeter and priority the dispatcher chose, never the seeded brief', async () => {
   const page = await open(DESKTOP);
   await page.getByRole('button', { name: /Start live drill/ }).click();
   await page.getByRole('button', { name: /Review wave/ }).waitFor();
@@ -425,7 +427,7 @@ test('both printed sheets describe the perimeter and priority the dispatcher cho
     assert.doesNotMatch(brief.text, never);
   }
   await page.context().close();
-});
+}));
 
 test('the comparison names only households the nearest-first plan strands, and a confirmed wave never shows an unsaved priority', async () => {
   const page = await closure(DESKTOP);
@@ -539,3 +541,5 @@ test('on a phone the replay opens with the tally and Start live drill on the fir
 test('no console errors, warnings or page errors on any walk above', () => {
   assert.deepEqual(issues, []);
 });
+
+await Promise.all(pending);
