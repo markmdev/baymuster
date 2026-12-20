@@ -12,7 +12,7 @@ The app was built by a coding agent working from the official AWS `aws-amplify` 
 |---|---|
 | Install | `aws agent-toolkit add-skill --skill-name aws-amplify --agent claude-code --region us-east-1 --no-sign-request` |
 | Installed version | `v3` (`.aws-skill-metadata`), `SKILL.md` SHA-256 `14ff3d0279a0b3cd783ef6f13881cd97fbfe05a9ff7fe2bf0679a6974cfff551`, 98 reference files |
-| Local build | `npm test`: 42 backend tests, the production build, 38 site tests, on PostgreSQL 17.6 with PostGIS 3.5.3 |
+| Local build | `npm test`: 42 backend tests, the production build, 69 site tests, on PostgreSQL 17.6 with PostGIS 3.5.3 |
 | Hosted deploy | **Live on Amplify Gen 3 Basic (`$0/mo`):** [`https://preview-c4zn--baymuster.amplify.app`](https://preview-c4zn--baymuster.amplify.app) · initial deploy `qbb64q0qqm` (`preview`, `us-east-1`): 11 migrations applied in 33s on PostgreSQL 17.9 + PostGIS 3.5.6 + `btree_gist` 1.7, `aws amplifygen3 db lint` returned 0 rows, `logs-config` `null` (0% CloudWatch/S3 log delivery), hosted DB `18.49 MB` (`1.8%` of 1 GB-month cap), browser 10-preview benchmark median `374 ms` / slowest `604 ms`, isolated Shelter A intake handoff verified (`6` tokens, `0` private fields). |
 
 What the skill changed in this repository:
@@ -62,7 +62,7 @@ Open <http://127.0.0.1:5173>. The backend listens on <http://127.0.0.1:3001>. Bo
 npm test
 ```
 
-This runs the backend tests against throwaway databases named `baymuster_test_*`, builds the site, then runs the site tests. `npm run typecheck` checks types in both packages.
+This runs the backend tests against throwaway databases named `baymuster_test_*`, builds the site, then runs the site tests. `npm run typecheck` checks types in both packages. [GitHub Actions](.github/workflows/ci.yml) runs the same checks on every push to `main` and every pull request, against the stock `postgis/postgis:17-3.5` image.
 
 The backend tests cover the planner on the Sonoma fixture, ten dispatchers racing for the last bay, the access rules for every role, and the official Amplify client in token mode.
 

@@ -47,10 +47,10 @@ test('the replay markup keeps the tally and the decisions outside every disclosu
   const html = readFileSync(join(dist, 'index.html'), 'utf8');
   assert.ok(!/<details[^>]*\sopen/.test(html), 'every disclosure ships closed');
   const first = visible(html.replace(/<details[\s\S]*?<\/details>|<section class="(printonly|sr)"[\s\S]*?<\/section>/g, ' '));
-  for (const phrase of ['19', 'Proposed · nothing reserved', 'of 20 placed', '1 needs a decision', 'H-05', 'No dialysis transfer left in range', 'Scarcity diversions', 'Free after plan', 'Start live drill']) {
+  for (const phrase of ['19', 'Proposed · nothing reserved', 'of 20 placed', '1 needs a decision', 'H-05', 'No dialysis transfer left in range', 'Scarcity diversions', 'Free after plan', 'For county emergency dispatchers', 'Source on GitHub', 'Start live drill']) {
     assert.ok(first.includes(phrase), `${phrase} is outside every disclosure`);
   }
-  for (const phrase of ['Every open, hazard-clear dialysis transfer', 'Fire perimeter, uncontrolled edge', 'Nearest-first would place', 'nearest was']) {
+  for (const phrase of ['The plan uses every open, hazard-clear dialysis transfer', 'Fire perimeter, uncontrolled edge', 'Nearest-first would place', 'nearest was']) {
     assert.ok(html.includes(phrase) && !first.includes(phrase), `${phrase} sits behind a disclosure`);
   }
 });
@@ -80,6 +80,8 @@ pending.push(test('the proof receipt lists every migration in the repository by 
   assert.deepEqual(proof.platform.migrations, onDisk);
   const page = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
   assert.ok(page.includes(`The same ${onDisk.length} migrations`), 'the proof page counts the migrations in the repository');
+  assert.ok(page.includes(`Proof & cost · ${onDisk.length} migrations · live on Amplify Gen 3`), 'the proof header counts them too, in plain words');
+  assert.ok(page.includes(`at commit ${proof.source_commit}`) && !page.includes(`Proof & cost · ${proof.source_commit}`), 'the measured commit is named as one, not left bare in the header');
 }));
 
 pending.push(test('exactly the pages the proof page calls prerendered ship with their content', () => {

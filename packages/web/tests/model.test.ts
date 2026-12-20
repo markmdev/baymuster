@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { closeRing, COUNTY_VIEW, fitProjection, focusBounds, graticule, mapModel, ringAreaKm2, scaleRing } from '../src/geo.ts';
 import {
-  diffPlans, findToken, FILTERS, km, matchesFilter, planWords, qrPayload, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites, tokenParts, type Plan,
+  diffPlans, drillLink, findToken, FILTERS, freeBays, km, matchesFilter, planWords, PRIORITY_ORDERS, qrPayload, readDrillLink, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites, tokenParts, whatToBring, type Plan,
 } from '../src/model.ts';
 
 const replay = JSON.parse(readFileSync(new URL('../src/data/replay.json', import.meta.url), 'utf8'));
@@ -44,11 +44,11 @@ test('a replan diff names who moved, who was newly placed and who lost a place',
   const after: Plan = {
     ...before,
     placements: before.placements.filter((p) => p.ref !== 'H-02').map((p) => (p.ref === 'H-01' ? { ...p, to: 'A' } : p)),
-    unplaced: [...before.unplaced, { ref: 'H-02', needs: ['oxygen_bay', 'ada_cot'], code: 'SHELTER_CLOSED', detail: '' }],
+    unplaced: [...before.unplaced, { ref: 'H-02', needs: ['oxygen_bay', 'ada_cot'], code: 'SHELTER_CLOSED', reason: reasonText('SHELTER_CLOSED'), detail: '' }],
   };
   const diff = diffPlans('Closed A', before, after);
   assert.deepEqual(diff.moved, [['H-01', 'C', 'A']]);
-  assert.deepEqual(diff.unplaced, [['H-02', 'SHELTER_CLOSED']]);
+  assert.deepEqual(diff.unplaced, [['H-02', 'No compatible site open outside buffer']]);
   assert.deepEqual(diff.placed, []);
   assert.deepEqual(diff.dropped, []);
   assert.deepEqual(diffPlans('same', before, before).moved, []);
@@ -81,22 +81,21 @@ pending.push(test('a proposal never borrows the words of a reservation', () => {
   assert.deepEqual([reserved.bays, reserved.free], ['reserved', 'Free now']);
 }));
 
-pending.push(test('find a token works from the last three characters or the token typed from its start, with or without the dash', () => {
-  const rows = [{ intake_token: 'BM-6AG9VS' }, { intake_token: 'BM-D175TC' }];
-  assert.deepEqual(findToken(rows, '9vs'), [rows[0]]);
+pending.push(test('find a token works from any part of it: the start, the middle or the end, with or without the dash and the hash', () => {
+  const rows = [{ intake_token: 'BM-7CXN0C' }, { intake_token: 'BM-D175TC' }];
+  for (const typed of ['7cx', 'N0C', 'cxn', '#BM-7CXN0C', 'bm7cxn0c', ' bm-7cx\n']) assert.deepEqual(findToken(rows, typed), [rows[0]], typed);
   assert.deepEqual(findToken(rows, 'bm-d17'), [rows[1]]);
-  assert.deepEqual(findToken(rows, 'bmd175tc'), [rows[1]]);
   assert.equal(findToken(rows, '').length, 2);
   assert.equal(findToken(rows, ' \n\t').length, 2);
   assert.equal(findToken(rows, 'zzz').length, 0);
   assert.deepEqual(tokenParts('BM-6AG9VS'), ['BM-6AG', '9VS']);
 }));
 
-pending.push(test('a typed shorthand matches the end of a token, never its middle, and a real suffix collision stays visible', () => {
+pending.push(test('a typed fragment that fits more than one token keeps every match on screen', () => {
   const rows = [{ intake_token: 'BM-12Q7KT' }, { intake_token: 'BM-Q7KT45' }, { intake_token: 'BM-9XQ7KT' }];
-  assert.deepEqual(findToken(rows, '7kt'), [rows[0], rows[2]]);
-  assert.deepEqual(findToken(rows, 'q7kt'), [rows[0], rows[2]]);
+  assert.deepEqual(findToken(rows, '7kt'), rows);
   assert.deepEqual(findToken(rows, 'kt45'), [rows[1]]);
+  assert.deepEqual(findToken(rows, '9xq'), [rows[2]]);
   assert.deepEqual(findToken(rows, 'g9v'), []);
 }));
 
@@ -117,14 +116,15 @@ pending.push(test('a cut-off scan matches no arrival: a scanned payload has to c
   }
 }));
 
-test('reason codes read as plain sentences and distances as kilometres', () => {
-  assert.equal(reasonText('CAPACITY_EXHAUSTED:dialysis_transfer'), 'No dialysis transfer left in range');
+pending.push(test('a shortage reads as a plain sentence and distances as kilometres', () => {
+  assert.deepEqual(scene.plan.unplaced.map((u) => [u.reason, u.detail]),
+    [['No dialysis transfer left in range', 'The plan uses every open, hazard-clear dialysis transfer.']]);
   assert.equal(km(7421), '7.4 km');
-});
+}));
 
 pending.push(test('a household with no usable site is never told it has only one site', () => {
-  const closed: Plan = { ...scene.plan, unplaced: [{ ref: 'H-05', needs: ['dialysis_transfer'], code: 'SHELTER_CLOSED', detail: '' }] };
-  const buffered: Plan = { ...scene.plan, unplaced: [{ ref: 'H-05', needs: ['dialysis_transfer'], code: 'SHELTER_IN_HAZARD_BUFFER', detail: '' }] };
+  const closed: Plan = { ...scene.plan, unplaced: [{ ref: 'H-05', needs: ['dialysis_transfer'], code: 'SHELTER_CLOSED', reason: reasonText('SHELTER_CLOSED'), detail: '' }] };
+  const buffered: Plan = { ...scene.plan, unplaced: [{ ref: 'H-05', needs: ['dialysis_transfer'], code: 'SHELTER_IN_HAZARD_BUFFER', reason: reasonText('SHELTER_IN_HAZARD_BUFFER'), detail: '' }] };
   const projection = fitProjection(COUNTY_VIEW, 732, 844, pad);
   const words = [reasonText('SHELTER_CLOSED'), reasonText('SHELTER_IN_HAZARD_BUFFER'),
     ...[closed, buffered].flatMap((plan) => {
@@ -170,7 +170,7 @@ test('perimeter helpers: area, scaling about the centre, closed six-decimal ring
 
 const ring = { coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]] };
 const household = (id: string, case_ref: string, needs: string[]) => ({ id, case_ref, needs, lon: 0, lat: 0 });
-const shelter = (id: string, code: string) => ({ id, code, name: `Site ${code}`, short_name: code, public_address: 'x, Town', status: 'open', lon: 0, lat: 0, slots: [{ kind: 'oxygen_bay' }] });
+const shelter = (id: string, code: string, kinds = ['oxygen_bay']) => ({ id, code, name: `Site ${code}`, short_name: code, public_address: 'x, Town', status: 'open', lon: 0, lat: 0, slots: kinds.map((kind) => ({ kind })) });
 const stored = (household_id: string, shelter_id: string, status: string, more = {}) => ({
   household_id, shelter_id, status, intake_token: `BM-${household_id.toUpperCase()}000`, distance_m: 7000, nearest_distance_m: 7000, diverted_from_shelter_id: null, held_for: [], ...more });
 const drill = (assignments: unknown[]) => ({
@@ -183,7 +183,7 @@ const DIALYSIS_FIRST = ['dialysis_transfer', 'oxygen_bay', 'ada_cot', 'animal_ba
 const fresh = (assignments: unknown[], unplaced: unknown[], more = {}) => ({
   eligible_count: assignments.length + unplaced.length, placed_count: assignments.length, upper_bound: assignments.length, state_version: 4,
   already_placed_count: 0, excluded_shelters: [], priority_order: DIALYSIS_FIRST, assignments, unplaced, ...more });
-const proposes = (household_id: string, case_ref: string, needs: string[]) => ({ household_id, case_ref, needs, shelter_code: 'A', distance_m: 100, nearest_distance_m: 100, held_for: [] });
+const proposes = (household_id: string, case_ref: string, needs: string[], shelter_code = 'A') => ({ household_id, case_ref, needs, shelter_code, distance_m: 100, nearest_distance_m: 100, held_for: [] });
 const short = (household_id: string, case_ref: string) => ({ household_id, case_ref, needs: ['dialysis_transfer'], reason_code: 'CAPACITY_EXHAUSTED:dialysis_transfer',
   detail: 'Every open, hazard-clear dialysis transfer is committed to a higher-priority or scarcer case.' });
 
@@ -199,9 +199,8 @@ test('a drill with a confirmed wave is drawn from its stored assignments, not fr
   assert.deepEqual([plan.placed, plan.eligible, plan.upper], [2, 4, 3]);
   assert.deepEqual(plan.placements.map((p) => [p.ref, p.to, p.from, p.token, p.heldFor, p.nearestMeters]),
     [['H-01', 'B', 'A', 'BM-H1000', ['H-02'], 3000], ['H-02', 'A', null, 'BM-H2000', [], 7000]]);
-  assert.equal(reasonText('BAY_RELEASED'), 'Bay released at the intake desk');
   const released = plan.unplaced.find((u) => u.ref === 'H-03')!;
-  assert.equal(released.code, 'BAY_RELEASED');
+  assert.deepEqual([released.code, released.reason], ['BAY_RELEASED', 'Bay released at the intake desk']);
   assert.match(released.detail, /back to the shelter’s capacity/);
   assert.doesNotMatch(released.detail, /again soon|new pass|re-dispatch|will be placed/i);
 
@@ -214,13 +213,13 @@ pending.push(test('once a released bay is free, a household left out of the conf
   const untouched = sceneFromDrill(drill(held), fresh([], [short('h3', 'H-03'), short('h5', 'H-05')])).plan;
   assert.deepEqual(untouched.unplaced.map((u) => [u.ref, u.code]),
     [['H-03', 'CAPACITY_EXHAUSTED:dialysis_transfer'], ['H-05', 'CAPACITY_EXHAUSTED:dialysis_transfer']], 'with nothing released the shortage is real');
+  assert.equal(untouched.unplaced[0].detail, 'The confirmed wave uses every open, hazard-clear dialysis transfer.');
 
   const freed = sceneFromDrill(drill([...held, stored('h3', 'sa', 'released')]), fresh([proposes('h3', 'H-03', ['dialysis_transfer'])], [short('h5', 'H-05')])).plan;
   const left = freed.unplaced.find((u) => u.ref === 'H-05')!;
-  assert.equal(left.code, 'NOT_IN_WAVE');
-  assert.equal(reasonText(left.code), 'Not in the confirmed wave');
+  assert.deepEqual([left.code, left.reason], ['NOT_IN_WAVE', 'Not in the confirmed wave']);
   assert.match(left.detail, /was not placed when the wave was confirmed/);
-  for (const u of freed.unplaced) assert.doesNotMatch(`${reasonText(u.code)} ${u.detail}`, /committed|left in range/, u.ref);
+  for (const u of freed.unplaced) assert.doesNotMatch(`${u.reason} ${u.detail}`, /committed|uses every|left in range/, u.ref);
 
   const swapped = sceneFromDrill(drill([...held, stored('h3', 'sa', 'released')]), fresh([proposes('h5', 'H-05', ['dialysis_transfer'])], [short('h3', 'H-03')])).plan;
   assert.deepEqual(swapped.unplaced.map((u) => [u.ref, u.code]), [['H-03', 'BAY_RELEASED'], ['H-05', 'NOT_IN_WAVE']],
@@ -244,6 +243,54 @@ pending.push(test('a plan knows the priority order it was built with only while 
   assert.deepEqual(sceneFromDrill(drill([]), rest).plan.priority, ['ada_cot', 'animal_bay', 'oxygen_bay', 'dialysis_transfer', 'general_cot']);
   assert.equal(sceneFromDrill(drill([stored('h1', 'sb', 'dispatched')]), rest).plan.priority, null, 'a stored wave has no priority field');
   assert.equal(scene.plan.priority, null, 'the published replay does not record one');
+}));
+
+const both = (reason_code: string) => ({ household_id: 'h2', case_ref: 'H-02', needs: ['oxygen_bay', 'ada_cot'], reason_code, detail: 'Every open, hazard-clear ADA cot is committed to a higher-priority or scarcer case.' });
+const twoSites = (b: string[]) => ({ ...drill([]), shelters: [shelter('sa', 'A', ['oxygen_bay', 'ada_cot']), shelter('sb', 'B', b)] });
+
+pending.push(test('a household that needs two bays together is told which one ran out, never one the sheet still shows free', () => {
+  const taken = [proposes('h1', 'H-01', ['oxygen_bay']), proposes('h8', 'H-08', ['ada_cot'])];
+  const scene = sceneFromDrill(twoSites(['ada_cot']), fresh(taken, [both('CAPACITY_EXHAUSTED:ada_cot')]));
+  const free = freeBays(sites(scene));
+  assert.deepEqual([free.oxygen_bay, free.ada_cot], [0, 1], 'Site B still has its ADA cot');
+  const [stranded] = scene.plan.unplaced;
+  assert.equal(stranded.reason, 'No powered O2 bay left in range');
+  assert.equal(stranded.detail, 'The plan uses every open, hazard-clear powered O2 bay. A free ADA cot remains, but this household needs powered O2 bay + ADA cot together at one site.');
+  assert.doesNotMatch(`${stranded.reason} ${stranded.detail}`, /No ADA cot|every open, hazard-clear ADA cot|higher-priority|scarcer/);
+}));
+
+pending.push(test('when every bay it needs is free somewhere but never at one site, the household is told exactly that', () => {
+  const apart = { ...drill([]), shelters: [shelter('sa', 'A', ['oxygen_bay', 'ada_cot']), shelter('sb', 'B', ['oxygen_bay']), shelter('sc', 'C', ['oxygen_bay', 'ada_cot'])] };
+  const taken = [proposes('h1', 'H-01', ['oxygen_bay']), proposes('h8', 'H-08', ['ada_cot'], 'C'), proposes('h9', 'H-09', ['oxygen_bay'], 'C')];
+  const scene = sceneFromDrill(apart, fresh(taken, [both('CAPACITY_EXHAUSTED:ada_cot')]));
+  const free = freeBays(sites(scene));
+  assert.deepEqual([free.oxygen_bay, free.ada_cot], [1, 1]);
+  const [stranded] = scene.plan.unplaced;
+  assert.equal(stranded.reason, 'No site has powered O2 bay + ADA cot free together');
+  assert.equal(stranded.detail, 'Each is free somewhere, but no open, hazard-clear site has powered O2 bay + ADA cot free together.');
+}));
+
+pending.push(test('when both bays it needs are gone, both are named', () => {
+  const taken = [proposes('h1', 'H-01', ['oxygen_bay']), proposes('h8', 'H-08', ['ada_cot'])];
+  const [stranded] = sceneFromDrill(twoSites(['general_cot']), fresh(taken, [both('CAPACITY_EXHAUSTED:ada_cot')])).plan.unplaced;
+  assert.equal(stranded.reason, 'No powered O2 bay or ADA cot left in range');
+  assert.equal(stranded.detail, 'The plan uses every open, hazard-clear powered O2 bay and ADA cot.');
+}));
+
+pending.push(test('a drill link carries a chosen priority, leaves the default out, and falls back to the default for one it does not know', () => {
+  const [first, second] = PRIORITY_ORDERS;
+  assert.equal(drillLink({ drill: 'd-1', priority: first.id }), '#drill=d-1');
+  assert.equal(drillLink({ drill: 'd-1', priority: second.id }), `#drill=d-1&priority=${second.id}`);
+  for (const order of PRIORITY_ORDERS) assert.deepEqual(readDrillLink(drillLink({ drill: 'd-1', priority: order.id })), { drill: 'd-1', priority: order.id });
+  assert.deepEqual(readDrillLink('#drill=d-1&priority=nonsense'), { drill: 'd-1', priority: first.id });
+  assert.equal(readDrillLink('#priority=access'), null);
+  assert.equal(readDrillLink(''), null);
+}));
+
+pending.push(test('the packing list names a service animal only for a household that has one', () => {
+  assert.equal(whatToBring(['ada_cot']), 'Bring medications for 3 days, chargers for medical devices, and ID if you have it. Show your boarding token at the intake desk.');
+  assert.equal(whatToBring(['general_cot', 'animal_bay']), 'Bring medications for 3 days, chargers for medical devices, ID if you have it, and your service animal’s leash and food. Show your boarding token at the intake desk.');
+  for (const needs of [['ada_cot'], ['oxygen_bay', 'ada_cot'], ['dialysis_transfer'], ['general_cot']] as const) assert.doesNotMatch(whatToBring([...needs]), /pet|animal|leash/i, needs.join());
 }));
 
 await Promise.all(pending);

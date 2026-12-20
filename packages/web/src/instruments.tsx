@@ -1,4 +1,4 @@
-import { KINDS, KIND_ORDER, scarcityMoves, type BayCount, type Kind, type Plan, type PlanWords, type SiteState } from './model.ts';
+import { KINDS, KIND_ORDER, freeBays, scarcityMoves, type BayCount, type Plan, type PlanWords, type SiteState } from './model.ts';
 import { useTweenedNumber } from './shared-hooks/useTweenedNumber.ts';
 
 const byRef = (a: { ref: string }, b: { ref: string }) => a.ref.localeCompare(b.ref, 'en', { numeric: true });
@@ -92,10 +92,7 @@ type MatrixProps = {
 
 export function BayMatrix({ siteList, words, canToggle, locked, onToggle }: MatrixProps) {
   const { cols, width } = columns(siteList);
-  const free = (kind: Kind) => siteList.filter((s) => s.state === 'open').reduce((n, s) => {
-    const k = s.kinds.find((x) => x.kind === kind);
-    return n + (k ? k.capacity - k.used : 0);
-  }, 0);
+  const free = freeBays(siteList);
   const flagText = (s: SiteState) => (s.state === 'closed' ? 'Closed' : s.meters > 0 ? `In buffer · ${s.meters.toLocaleString('en-US')} m` : 'In fire perimeter');
   return (
     <div className="bm" role="table" aria-label={`Shelter bays, ${words.bays} of total, by equipment`}>
@@ -129,8 +126,8 @@ export function BayMatrix({ siteList, words, canToggle, locked, onToggle }: Matr
       ))}
       <div className="bm-r bm-f" role="row">
         <span className="cap" role="rowheader">{words.free}</span>
-        <svg className="bm-s" width={width} height="13" viewBox={`0 0 ${width} 13`} role="img" aria-label={cols.map((c) => `${KINDS[c.kind].label}: ${free(c.kind)} free`).join(', ')}>
-          {cols.map((c) => <text key={c.kind} className={`bm-n${free(c.kind) === 0 ? ' zero' : ''}`} x={c.x} y="11">{free(c.kind)}</text>)}
+        <svg className="bm-s" width={width} height="13" viewBox={`0 0 ${width} 13`} role="img" aria-label={cols.map((c) => `${KINDS[c.kind].label}: ${free[c.kind]} free`).join(', ')}>
+          {cols.map((c) => <text key={c.kind} className={`bm-n${free[c.kind] === 0 ? ' zero' : ''}`} x={c.x} y="11">{free[c.kind]}</text>)}
         </svg>
       </div>
       <p className="bm-l"><svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><rect className="lamp on" x=".6" y="1.6" width="6.8" height="6.8" rx="1" /><rect className="lamp" x="11.6" y="1.6" width="6.8" height="6.8" rx="1" /><rect className="lamp off" x="22.6" y="1.6" width="6.8" height="6.8" rx="1" /></svg>{words.bays} · free · not in use</p>

@@ -342,7 +342,7 @@ pending.push(test('an open dispatch page rechecks the wave before it issues a pa
       where s.drill_id = $1 and r.kind = 'dialysis_transfer' and s.code = $2
         and not exists (select 1 from public.resource_reservations rr where rr.resource_slot_id = r.id and rr.released_at is null)`, [drillId, dialysis.code]);
   assert.equal(free.n, 1, 'a dialysis transfer really is free again');
-  assert.doesNotMatch((await page.locator('main').innerText()).replace(/\s+/g, ' '), /is committed to|left in range/, 'nothing claims the free transfer is committed');
+  assert.doesNotMatch((await page.locator('main').innerText()).replace(/\s+/g, ' '), /is committed to|uses every|left in range/, 'nothing claims the free transfer is used up');
 
   await release(desk, cot.token);
   await desk.close();
@@ -528,6 +528,219 @@ test('the supply cap appears on the strip only when the plan reaches it', async 
   assert.doesNotMatch(afterText, /Supply cap/);
   await page.context().close();
 });
+
+const SHELTERS = ['Santa Rosa Veterans Memorial Building', 'Sonoma-Marin Fairgrounds', 'Finley Community Center', 'Healdsburg Community Center', 'Callinan Sports Center'];
+const BAYS = ['powered o2 bay', 'ada cot', 'dialysis transfer', 'service-animal bay', 'general cot'];
+
+pending.push(test('closing any one shelter never words a shortage the bay sheet contradicts, and closing Finley names oxygen power for H-02', async () => {
+  const page = await open(DESKTOP);
+  await page.getByRole('button', { name: /Start live drill/ }).click();
+  await page.getByRole('button', { name: /Review wave/ }).waitFor();
+  await fold(page, /^Why/).click();
+  for (const name of SHELTERS) {
+    await page.getByRole('button', { name: `Close ${name}` }).click();
+    await page.getByRole('heading', { name: `Closed ${name}` }).waitFor();
+    const sheet = (await page.getByRole('table', { name: /Shelter bays/ }).getByRole('img', { name: /free/ }).getAttribute('aria-label'))!.toLowerCase();
+    const free = Object.fromEntries(sheet.split(', ').map((part) => [part.split(': ')[0], Number.parseInt(part.split(': ')[1], 10)]));
+    assert.deepEqual(Object.keys(free), BAYS);
+    const rows = await page.locator('.dlist li').evaluateAll((items) => items.map((li) => ({ ref: li.querySelector('b')!.textContent!, reason: li.querySelector('.why')!.textContent! })));
+    const whys = await page.locator('.rc').evaluateAll((items) => items.map((item) => ({ ref: item.querySelector('b')!.textContent!, detail: item.querySelector('p')!.textContent! })));
+    assert.ok(rows.length > 0 && rows.length === whys.length);
+    for (const { ref, text } of [...rows.map((r) => ({ ref: r.ref, text: r.reason })), ...whys.map((w) => ({ ref: w.ref, text: w.detail }))]) {
+      const claim = /No (.+?) left in range|uses every open, hazard-clear (.+?)\./.exec(text);
+      for (const bay of BAYS.filter((b) => (claim?.[1] ?? claim?.[2] ?? '').toLowerCase().includes(b))) {
+        assert.equal(free[bay], 0, `${name} closed: ${ref} reads “${text}” while the sheet shows ${free[bay]} ${bay} free`);
+      }
+    }
+    if (name === 'Finley Community Center') {
+      assert.deepEqual([free['powered o2 bay'], free['ada cot']], [0, 1]);
+      assert.equal(rows.find((r) => r.ref === 'H-02')!.reason, 'No powered O2 bay left in range');
+      assert.equal(whys.find((w) => w.ref === 'H-02')!.detail,
+        'The plan uses every open, hazard-clear powered O2 bay. A free ADA cot remains, but this household needs powered O2 bay + ADA cot together at one site.');
+      await fold(page, /newly unplaced/).click();
+      assert.match((await page.locator('.diff').innerText()).replace(/\s+/g, ' '), /H-02 unplaced · No powered O2 bay left in range/);
+    }
+    await page.getByRole('button', { name: `Reopen ${name}` }).click();
+    await page.getByRole('heading', { name: `Reopened ${name}` }).waitFor();
+  }
+  await page.context().close();
+}));
+
+for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844', PHONE, true]] as const) {
+  pending.push(test(`Proof & cost and back return to the same confirmed live drill at ${name}, by the Back link and by the logo`, async () => {
+    const page = await closure(viewport, touch);
+    await confirm(page);
+    const drill = page.url();
+    const confirmed = (await tally(page).innerText()).replace(/\s+/g, ' ');
+    assert.match(confirmed, /^17 Confirmed · bays reserved of 20 placed/i);
+    for (const way of [/^Back/, 'BayMuster']) {
+      await page.getByRole('link', { name: /^Proof/ }).click();
+      await page.getByRole('heading', { name: 'What we checked, and how' }).waitFor();
+      await page.getByRole('link', { name: way }).click();
+      await page.getByRole('heading', { name: 'Wave confirmed · 17 households placed' }).waitFor();
+      assert.equal(page.url(), drill);
+      assert.equal((await tally(page).innerText()).replace(/\s+/g, ' '), confirmed);
+      assert.match(await page.locator('header.band').innerText(), /Live drill/i);
+      assert.equal(await page.getByRole('button', { name: /Start live drill/ }).count(), 0, 'the public replay did not take the drill’s place');
+    }
+    await page.context().close();
+  }));
+
+  pending.push(test(`a proposal built on a chosen priority comes back from Proof & cost with the same placements at ${name}, by the Back link, the logo and a reload`, async () => {
+    const page = await open(viewport, touch);
+    await page.getByRole('button', { name: /Start live drill/ }).click();
+    await page.getByRole('button', { name: /Review wave/ }).waitFor();
+    await page.getByRole('button', { name: 'Close Finley Community Center' }).click();
+    await page.getByRole('heading', { name: 'Closed Finley Community Center' }).waitFor();
+    const placements = (): Promise<Record<string, string>> => page.locator('details.noprint .grp').evaluateAll((groups) => Object.fromEntries(
+      groups.flatMap((group) => [...group.querySelectorAll('.ln .ref')].map((ref) => [ref.textContent!, group.querySelector('h4 .sq')!.textContent!]))));
+    const chosenOrder = () => page.locator('.prio .chip.cur').evaluateAll((chips) => chips.map((chip) => chip.textContent));
+    const byDefault = await placements();
+    assert.equal(Object.keys(byDefault).length, 18);
+    await fold(page, /Priority order/).click();
+    await page.getByRole('button', { name: /^ADA > Service animal/ }).click();
+    await page.getByRole('heading', { name: /^Priority ADA/ }).waitFor();
+    const chosen = await placements();
+    assert.notDeepEqual(chosen, byDefault, 'ADA first hands the scarce bays to different households');
+    const drill = page.url();
+    const back = async (step: string) => {
+      await page.getByRole('button', { name: /Review wave/ }).waitFor();
+      assert.equal(page.url(), drill, step);
+      assert.deepEqual(await placements(), chosen, `${step}: every household keeps the site the dispatcher was looking at`);
+      assert.deepEqual(await chosenOrder(), ['ADA > Service animal > O2'], `${step}: the chosen order is still the selected one`);
+    };
+    for (const way of [/^Back/, 'BayMuster']) {
+      await page.getByRole('link', { name: /^Proof/ }).click();
+      await page.getByRole('heading', { name: 'What we checked, and how' }).waitFor();
+      await page.getByRole('link', { name: way }).click();
+      await back(`returning by ${way}`);
+    }
+    await page.reload();
+    await back('reloading');
+    await page.context().close();
+  }));
+
+  pending.push(test(`a created link stays inside the handoff panel at ${name}`, async () => {
+    const page = await closure(viewport, touch);
+    await confirm(page);
+    for (const label of ['Shelter A intake desk', 'H-02 boarding pass']) {
+      await page.getByRole('button', { name: `Create link · ${label}` }).click();
+      await page.getByRole('link', { name: new RegExp(label) }).waitFor();
+    }
+    const measured = await page.evaluate(() => {
+      const section = [...document.querySelectorAll('section.sec')].find((s) => s.querySelector('h3')?.textContent?.startsWith('Handoff links'))!;
+      const panel = section.getBoundingClientRect();
+      const past = (el: Element) => Math.round(Math.max(el.getBoundingClientRect().right - panel.right, panel.left - el.getBoundingClientRect().left, 0));
+      return {
+        width: Math.round(panel.width),
+        links: [...section.querySelectorAll('a.ho')].map((a) => Math.round(a.getBoundingClientRect().width)),
+        clipped: [...section.querySelectorAll('.hl, .hl *, .ln > *, .grp h4 > *')].filter((el) => past(el) > 0).map((el) => `${(el.textContent ?? '').trim().slice(0, 24)} +${past(el)}px`),
+        scrolling: [...section.querySelectorAll('.ln, .grp h4'), ...document.querySelectorAll('.rail, html')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => `${el.className || el.tagName} +${el.scrollWidth - el.clientWidth}px`),
+      };
+    });
+    assert.ok(measured.width > 300 && measured.width <= viewport.width, `the panel is on screen: ${measured.width}px`);
+    assert.equal(measured.links.length, 2);
+    assert.ok(measured.links.every((width) => width >= 86), `each Open control keeps its full width: ${measured.links}`);
+    assert.deepEqual(measured.clipped, [], 'nothing in a handoff row reaches past the panel');
+    assert.deepEqual(measured.scrolling, [], 'no handoff row scrolls sideways');
+    await page.context().close();
+  }));
+
+  pending.push(test(`the first screen at ${name} says who BayMuster is for, links to its source, and leaves the proof header in plain words`, async () => {
+    const page = await open(viewport, touch);
+    const who = page.getByText(/^For county emergency dispatchers: /);
+    const start = page.getByRole('button', { name: /Start live drill/ });
+    for (const part of [tally(page), who, start]) {
+      const box = (await part.boundingBox())!;
+      assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, `ends at ${box.y + box.height}`);
+    }
+    assert.ok((await who.boundingBox())!.y < (await start.boundingBox())!.y);
+    const source = page.getByRole('link', { name: 'Source on GitHub' }).filter({ visible: true });
+    assert.equal(await source.count(), 1);
+    assert.equal(await source.getAttribute('href'), 'https://github.com/markmdev/baymuster');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+
+    await page.getByRole('link', { name: /^Proof/ }).click();
+    await page.getByRole('heading', { name: 'What we checked, and how' }).waitFor();
+    assert.match((await page.locator('header.band').innerText()).replace(/\s+/g, ' '), touch ? /Proof & cost Back$/i : /Proof & cost · 11 migrations · live on Amplify Gen 3 Source on GitHub Back to the drill$/i);
+    assert.doesNotMatch(await page.locator('header.band').innerText(), /\b[0-9a-f]{7}\b/);
+    assert.equal(await page.getByRole('link', { name: 'Source on GitHub' }).filter({ visible: true }).count(), 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    await page.getByRole('link', { name: /^Back/ }).click();
+    await start.waitFor();
+    assert.equal(page.url(), `${origin}/`);
+    await page.context().close();
+  }));
+}
+
+pending.push(test('the header keeps its last link on screen at 390, 1101, 1152, 1241 and 1440 wide, on the drill and on the proof page', async () => {
+  const page = await open(DESKTOP);
+  const pushed: string[] = [];
+  for (const width of [390, 1101, 1152, 1241, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ['/', '/results']) {
+      await page.goto(origin + path);
+      await page.evaluate(() => document.fonts.ready);
+      const last = page.locator('header.band a.lnk').filter({ visible: true }).last();
+      const box = (await last.boundingBox())!;
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (box.x < 0 || box.x + box.width > width || wide !== 0) {
+        pushed.push(`${(await last.innerText()).trim()} on ${path} at ${width}: spans ${Math.round(box.x)} to ${Math.round(box.x + box.width)}, page ${wide} px too wide`);
+      }
+    }
+  }
+  assert.deepEqual(pushed, []);
+  await page.context().close();
+}));
+
+pending.push(test('on a phone no shelter marker or coordinate label is cut off or parked under a map control, in the replay and through a live drill', async () => {
+  const page = await open(PHONE, true);
+  const hidden = async () => {
+    await page.evaluate(() => new Promise<void>((settled) => {
+      const read = () => JSON.stringify([...document.querySelectorAll('.map .sh, .maptools, .mapdock summary')].map((el) => {
+        const box = el.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height];
+      }));
+      let last = read();
+      let same = 0;
+      const frame = () => {
+        const now = read();
+        same = now === last ? same + 1 : 0;
+        last = now;
+        if (same < 3) requestAnimationFrame(frame);
+        else settled();
+      };
+      requestAnimationFrame(frame);
+    }));
+    return measure();
+  };
+  const measure = () => page.evaluate(() => {
+    const frame = document.querySelector('.mapwrap')!.getBoundingClientRect();
+    const controls = [...document.querySelectorAll('.maptools, .mapdock summary')].map((el) => el.getBoundingClientRect());
+    const marks = [
+      ...[...document.querySelectorAll('.map .sh')].map((g) => ({ what: `shelter ${g.querySelector('text')!.textContent}`, box: g.getBoundingClientRect() })),
+      ...[...document.querySelectorAll('.map text.gl:not(.k)')].map((t) => ({ what: `label ${t.textContent}`, box: t.getBoundingClientRect() })),
+    ];
+    const cut = (b: DOMRect) => b.left < frame.left || b.right > frame.right || b.top < frame.top || b.bottom > frame.bottom;
+    const under = (b: DOMRect) => controls.some((c) => b.left < c.right && b.right > c.left && b.top < c.bottom && b.bottom > c.top);
+    return { shelters: marks.filter((m) => m.what.startsWith('shelter')).length, bad: marks.filter((m) => cut(m.box) || under(m.box)).map((m) => m.what) };
+  });
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'replay');
+  await page.getByRole('button', { name: /Start live drill/ }).click();
+  await page.getByRole('button', { name: /Review wave/ }).waitFor();
+  await page.getByRole('button', { name: 'Initial' }).waitFor();
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'live drill, with the perimeter tools over the map');
+  await page.getByRole('button', { name: 'Wind shift south' }).click();
+  await page.getByRole('heading', { name: 'Perimeter: Wind shift south' }).waitFor();
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'after the wind shift');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByText('Drag a point, the hatch to move it, or the square to resize.').waitFor();
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'while editing, with the instruction row under the tools');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Edit' }).waitFor();
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'after editing');
+  await page.context().close();
+}));
 
 test('on a phone the replay opens with the tally and Start live drill on the first screen', async () => {
   const page = await open(PHONE, true);

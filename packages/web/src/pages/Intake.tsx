@@ -135,7 +135,7 @@ export function Intake() {
         <p className="priv"><Icon name="shield" size={18} /><span><b>Tokens and equipment only.</b> Names, addresses and case notes stay with the county EOC. Match the token, prep the bay, don&rsquo;t ask for a diagnosis.</span></p>
         <div className="desk">
           <section className="arrs">
-            <label className="find"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Scan a pass or type the last 3" aria-label="Find a token" autoComplete="off" /></label>
+            <label className="find"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search token or scan QR" aria-label="Find a token" autoComplete="off" /></label>
             {(problem ?? stale) && <p className="alert" role="alert"><Icon name="alert" /><span>{problem ?? stale}</span></p>}
             {note && <div className="note" role="status"><Icon name="check" />{note}</div>}
             <div className="board">

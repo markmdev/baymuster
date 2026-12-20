@@ -7,13 +7,14 @@ import { closeRing } from '../geo.ts';
 import { BayMatrix, Muster, Target } from '../instruments.tsx';
 import { MapSheet } from '../MapSheet.tsx';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
+import { useBottomEdge } from '../shared-hooks/useBottomEdge.ts';
 import { useOnReturn } from '../shared-hooks/useOnReturn.ts';
 import { useWindowEvent } from '../shared-hooks/useWindowEvent.ts';
 import {
-  FILTERS, KINDS, PRIORITY_ORDERS, bayCount, diffPlans, km, matchesFilter, planWords, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites,
+  FILTERS, KINDS, PRIORITY_ORDERS, bayCount, diffPlans, drillLink, km, matchesFilter, planWords, readDrillLink, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites,
   type Filter, type Kind, type LonLat, type PlanDiff, type PlanWords, type Scene, type SiteState,
 } from '../model.ts';
-import { Badges, Band, Fold, Icon, O2, Popover, Square, ThemeButton, Token, useTheme } from '../ui.tsx';
+import { Badges, Band, Fold, Icon, O2, Popover, SourceLink, Square, ThemeButton, Token, useTheme } from '../ui.tsx';
 
 const replayScene = sceneFromReplay(replayData);
 const PRESET_NAMES: Record<string, string> = { initial: 'Initial', wind_shift_south: 'Wind shift south' };
@@ -52,6 +53,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const [hot, setHot] = useState<string | null>(null);
   const client = useMemo(() => (backendReady && typeof window !== 'undefined' ? persona('dispatch') : null), []);
   const rechecking = useRef(false);
+  const [toolsRef, toolsBottom] = useBottomEdge<HTMLDivElement>();
 
   const scene = live?.scene ?? replayScene;
   const plan = scene.plan;
@@ -91,7 +93,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const start = () => run('Starting your drill', async () => {
     const started = await startLiveDrill(client!);
     const next = await load(started.drill_id, PRIORITY_ORDERS[0].id);
-    history.replaceState(null, '', `#drill=${next.drillId}`);
+    history.replaceState(null, '', drillLink({ drill: next.drillId, priority: PRIORITY_ORDERS[0].id }));
     setPriority(PRIORITY_ORDERS[0].id);
     setDiff(null);
     setFilter(null);
@@ -133,6 +135,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const choosePriority = (id: string) => {
     const chosen = PRIORITY_ORDERS.find((p) => p.id === id)!;
     setPriority(id);
+    history.replaceState(null, '', drillLink({ drill: live!.drillId, priority: id }));
     return replan(`Priority ${chosen.label}`, async () => ({ ok: true }), id);
   };
 
@@ -188,6 +191,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     const next = await load(current.drillId);
     setLive(next);
     if (wave.ok || next.scene.plan.confirmed) {
+      history.replaceState(null, '', drillLink({ drill: current.drillId, priority: PRIORITY_ORDERS[0].id }));
       setEditing(false);
       setDiff(null);
       if (!wave.ok) setNotice('This drill was already confirmed in another window. This attempt changed nothing: the confirmed wave is below.');
@@ -198,15 +202,19 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   });
 
   useOnOpen(() => {
-    const drillId = new URLSearchParams(location.hash.slice(1)).get('drill');
-    if (!drillId || !client) return;
+    const link = readDrillLink(location.hash);
+    if (!link || !client) return;
     void run('Opening your drill', async () => {
       if (!(await isSignedIn(client))) {
         history.replaceState(null, '', location.pathname);
         return;
       }
       try {
-        const next = await load(drillId);
+        const next = await load(link.drill, link.priority);
+        // WHY: a stored wave records no priority, so only a proposal keeps the one it was opened with.
+        const kept = next.scene.plan.confirmed ? PRIORITY_ORDERS[0].id : link.priority;
+        history.replaceState(null, '', drillLink({ drill: next.drillId, priority: kept }));
+        setPriority(kept);
         setLive(next);
       } catch (e) {
         if (e instanceof BackendError && e.code === 'DRILL_GONE') history.replaceState(null, '', location.pathname);
@@ -231,8 +239,9 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   return (
     <div className="app">
       <Band mode={live ? 'Live drill' : 'Drill replay'} detail={live ? 'yours only' : scene.fixture} live={Boolean(live)}>
+        <SourceLink className="lnk far" />
         <ThemeButton theme={theme} toggle={toggleTheme} />
-        <a className="lnk" href="/results">Proof<span className="far"> &amp; cost</span></a>
+        <a className="lnk" href={live ? `/results${drillLink({ drill: live.drillId, priority: confirmed ? PRIORITY_ORDERS[0].id : priority })}` : '/results'}>Proof<span className="far"> &amp; cost</span></a>
       </Band>
       <main className="sheet">
         <aside className="side">
@@ -241,14 +250,14 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
             <p className="sub">Tabletop drill · {scene.hazard.bufferMeters.toLocaleString('en-US')} m warning buffer · {plan.eligible} households inside</p>
           </div>
           <BayMatrix siteList={siteList} words={words} canToggle={Boolean(live) && !confirmed} locked={locked} onToggle={(code) => void toggleSite(code)} />
-          <p className="sfoot">Synthetic drill data. Links are straight lines, not road routes.</p>
+          <p className="sfoot">Synthetic drill data. Links are straight lines, not road routes. <SourceLink className="near" /></p>
         </aside>
 
         <section className="mapwrap" aria-label="Drill map">
-          <MapSheet scene={scene} filter={filter} hot={hot} theme={theme} intro={!staticSize} toolsShown={Boolean(live) && !confirmed} editing={editing && !locked}
+          <MapSheet scene={scene} filter={filter} hot={hot} theme={theme} intro={!staticSize} toolsBottom={toolsBottom} editing={editing && !locked}
             resetKey={resetKey} onRing={(ring) => void movePerimeter(ring, 'Custom perimeter', 'Perimeter: redrawn by hand')} onBase={setTilesLive} staticSize={staticSize} />
           {live && !confirmed && (
-            <div className="maptools">
+            <div className="maptools" ref={toolsRef}>
               <span className="cap">Perimeter</span>
               {presets.map((p) => (
                 <button key={p.key} className={`chip${p === currentPreset ? ' cur' : ''}`} disabled={locked || p === currentPreset}
@@ -284,6 +293,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
               {notice && <p className="note" role="status"><Icon name="check" /><span>{notice}</span></p>}
               {!live && (
                 <div className="cta">
+                  <p className="who">For county emergency dispatchers: place every evacuating household in a shelter that has the oxygen power, ADA cot or dialysis transfer it needs.</p>
                   <button className="btn pri big" onClick={() => void start()} disabled={!backendReady || busy !== null}>{busy ?? 'Start live drill'} {!busy && <Icon name="arrow" size={16} />}</button>
                   <p>{backendReady
                     ? 'Your own copy of this drill, no sign-up. Close a shelter, move the fire, confirm a wave, then hand off to the shelter’s intake desk.'
@@ -317,13 +327,13 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
                   <ul className="dlist">
                     {plan.unplaced.map((u) => (
                       <li key={u.ref} onPointerEnter={() => setHot(u.ref)} onPointerLeave={() => setHot(null)}>
-                        <Target /><b>{u.ref}</b><Badges needs={u.needs} /><span className="why"><O2 text={reasonText(u.code)} /></span>
+                        <Target /><b>{u.ref}</b><Badges needs={u.needs} /><span className="why"><O2 text={u.reason} /></span>
                       </li>
                     ))}
                   </ul>
                   <Fold title="Why" className="sub">
                     {plan.unplaced.map((u) => (
-                      <div className="rc" key={u.ref}><b>{u.ref}</b><p>{u.detail}</p></div>
+                      <div className="rc" key={u.ref}><b>{u.ref}</b><p><O2 text={u.detail} /></p></div>
                     ))}
                   </Fold>
                 </section>
@@ -377,7 +387,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
                 {unplacedCount > 0 && <>
                   <h2>{words.unplaced} · {unplacedCount}</h2>
                   {plan.unplaced.map((u) => (
-                    <div className="pd" key={u.ref}><b>{u.ref}</b><Badges needs={u.needs} /><span><O2 text={reasonText(u.code)} /></span></div>
+                    <div className="pd" key={u.ref}><b>{u.ref}</b><Badges needs={u.needs} /><span><O2 text={u.reason} /></span></div>
                   ))}
                 </>}
                 <h2>{confirmed ? 'Confirmed wave' : 'Proposed wave'} · {plan.placements.length} placements</h2>
@@ -409,7 +419,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
                       {s.rows.length > 0 && ` Receives ${s.rows.map((p) => `${p.ref} (${p.needs.map((n) => KINDS[n].label).join(' and ')}, ${km(p.meters)}${p.heldFor.length ? `, diverted from ${p.from} to keep a bay for ${p.heldFor.join(' and ')}` : ''})`).join('; ')}.`}
                     </li>
                   ))}
-                  {plan.unplaced.map((u) => <li key={u.ref}>{u.ref} is unplaced: {reasonText(u.code)}.</li>)}
+                  {plan.unplaced.map((u) => <li key={u.ref}>{u.ref} is unplaced: {u.reason}.</li>)}
                 </ul>
               </section>
               {!live && <p className="foot">This replay is the published output of the planner the live drill calls.</p>}
@@ -471,7 +481,7 @@ function HandoffLink({ target, handoffs }: { target: Handoff; handoffs: Handoffs
     return (
       <span className="hl">
         <a className="ho ready" href={href} target="_blank" rel="noopener" aria-label={`Open ${label} in a new tab`}>Open <Icon name="ext" size={12} /></a>
-        <small>Link ready · single use</small>
+        <small>Single use</small>
       </span>
     );
   }
@@ -524,7 +534,7 @@ function DiffCard({ diff, scene }: { diff: PlanDiff; scene: Scene }) {
             ))}
           </div>
           {diff.placed.map(([ref, to]) => <div className="dx good" key={ref}><Icon name="check" /><span><b>{ref}</b> now placed at <b>{to}</b> {short(to)}</span></div>)}
-          {diff.unplaced.map(([ref, code]) => <div className="dx bad" key={ref}><Icon name="alert" /><span><b>{ref}</b> unplaced · <O2 text={reasonText(code)} /></span></div>)}
+          {diff.unplaced.map(([ref, reason]) => <div className="dx bad" key={ref}><Icon name="alert" /><span><b>{ref}</b> unplaced · <O2 text={reason} /></span></div>)}
           {diff.dropped.length > 0 && <div className="dx"><Icon name="check" /><span>{diff.dropped.join(', ')} now outside the warning buffer</span></div>}
         </Fold>
       )}
