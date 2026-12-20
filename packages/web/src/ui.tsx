@@ -112,10 +112,14 @@ const Logo = () => (
   </svg>
 );
 
-export function Band({ mode, detail, live = false, children }: { mode: string; detail?: string; live?: boolean; children?: ReactNode }) {
+export function SourceLink({ className }: { className?: string }) {
+  return <a className={className} href="https://github.com/markmdev/baymuster" target="_blank" rel="noopener">Source on GitHub</a>;
+}
+
+export function Band({ mode, detail, live = false, home = '/', children }: { mode: string; detail?: string; live?: boolean; home?: string; children?: ReactNode }) {
   return (
     <header className="band">
-      <a className="brand" href="/"><Logo />BayMuster</a>
+      <a className="brand" href={home}><Logo />BayMuster</a>
       <span className="band-t">Mass-care dispatch · Sonoma County fire drill</span>
       <span className={`mode${live ? ' live' : ''}`}>{mode}{detail && <span className="far"> · {detail}</span>}</span>
       <span className="grow" />

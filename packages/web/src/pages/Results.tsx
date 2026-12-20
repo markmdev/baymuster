@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import proof from '../data/proof.json';
-import { Band, Icon, ThemeButton, useTheme } from '../ui.tsx';
+import { Band, Icon, SourceLink, ThemeButton, useTheme } from '../ui.tsx';
 
 const PERSONAS: Record<string, string> = {
   dispatch_1: 'Dispatch lead, own drill', dispatch_2: 'Dispatch lead of another drill', shelter_A1: 'Shelter A intake supervisor', shelter_B1: 'Shelter B intake supervisor',
@@ -44,15 +44,18 @@ export function Results() {
   const [theme, toggleTheme] = useTheme();
   const p = proof;
   const personas = [...new Set(p.rls_matrix.rows.map((r) => r.persona))];
+  const drill = typeof location === 'undefined' ? null : new URLSearchParams(location.hash.slice(1)).get('drill');
+  const back = drill ? `/#drill=${encodeURIComponent(drill)}` : '/';
   return (
     <div className="app">
-      <Band mode="Proof & cost" detail={p.source_commit}>
+      <Band mode="Proof & cost" detail={`${p.platform.migrations.length} migrations · live on Amplify Gen 3`} home={back}>
+        <SourceLink className="lnk far" />
         <ThemeButton theme={theme} toggle={toggleTheme} />
-        <a className="lnk" href="/">Back<span className="far"> to the drill</span></a>
+        <a className="lnk" href={back}>Back<span className="far"> to the drill</span></a>
       </Band>
       <div className="page res">
         <h1>What we checked, and how</h1>
-        <p className="lead">The correctness, concurrency and access-rule suite below ran against real {p.platform.postgres.replace(/ \(.*\)$/, '')} with PostGIS {p.platform.extensions.postgis} and btree_gist {p.platform.extensions.btree_gist} ({p.recorded_at.slice(0, 16).replace('T', ' ')} UTC, local loopback). The same 11 migrations are live on AWS Amplify Gen 3 Basic (<code>preview</code>, PostgreSQL 17.9, PostGIS 3.5.6, btree_gist 1.7; <code>db lint</code> 0 findings; 18.49 MB database; 0% CloudWatch/S3 log delivery; 10 live browser previews median 374 ms, slowest 604 ms).</p>
+        <p className="lead">The correctness, concurrency and access-rule suite below ran against real {p.platform.postgres.replace(/ \(.*\)$/, '')} with PostGIS {p.platform.extensions.postgis} and btree_gist {p.platform.extensions.btree_gist} ({p.recorded_at.slice(0, 16).replace('T', ' ')} UTC, local loopback, at commit <code>{p.source_commit}</code>). The same {p.platform.migrations.length} migrations are live on AWS Amplify Gen 3 Basic (<code>preview</code>, PostgreSQL 17.9, PostGIS 3.5.6, btree_gist 1.7; <code>db lint</code> 0 findings; 18.49 MB database; 0% CloudWatch/S3 log delivery; 10 live browser previews median 374 ms, slowest 604 ms).</p>
         <div className="rgrid">
           <section className="rsec">
             <h2>Right people, right sites</h2>
@@ -137,6 +140,7 @@ export function Results() {
             <p className="fine">Map tiles come from OpenFreeMap, which is free and needs no key. If it is unreachable the bundled county sheet is the map.</p>
           </section>
         </div>
+        <p className="foot near"><SourceLink /></p>
       </div>
     </div>
   );

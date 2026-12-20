@@ -2,14 +2,13 @@ import { useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { backendReady, persona } from '../backend.ts';
 import { BackendError, acceptHandoff, failureText, rpc } from '../calls.ts';
-import { KINDS, km, qrPayload, type Kind } from '../model.ts';
+import { KINDS, km, qrPayload, whatToBring, type Kind } from '../model.ts';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWhileVisible } from '../shared-hooks/useWhileVisible.ts';
 import { Badge, Badges, Band, Icon, O2, Token } from '../ui.tsx';
 
 type PassData = {
   needs: Kind[];
-  notice: { title: string; body_markdown: string } | null;
   placement: null | {
     status: string; intake_token: string; token_expires_at: string; distance_m: number; perimeter_clearance_m: number; outside_warning_area: boolean; shelter_status: string;
     shelter: { code: string; name: string; public_address: string };
@@ -131,7 +130,7 @@ export function Pass() {
           )}
         </article>
         <aside className="pnote">
-          {!spent && <><h2>{pass.notice?.title ?? 'What to bring'}</h2><p>{pass.notice?.body_markdown}</p></>}
+          {!spent && <><h2>What to bring</h2><p>{whatToBring(pass.needs)}</p></>}
           <div className={spent ? undefined : 'sec'}><p className="pv"><Icon name="shield" size={17} /><span>No name on this pass. The intake desk knows you by token and sees only the equipment to prepare.</span></p></div>
           <p className="foot" style={{ marginTop: 14 }}>Drill data. This pass shows only your household.</p>
         </aside>

@@ -2,12 +2,12 @@ export type Kind = 'oxygen_bay' | 'ada_cot' | 'dialysis_transfer' | 'animal_bay'
 export type LonLat = [number, number];
 
 export const KIND_ORDER: Kind[] = ['oxygen_bay', 'ada_cot', 'dialysis_transfer', 'animal_bay', 'general_cot'];
-export const KINDS: Record<Kind, { short: string; label: string; prep: string }> = {
-  oxygen_bay: { short: 'O2', label: 'Powered O2 bay', prep: 'Check power at the outlet' },
-  ada_cot: { short: 'ADA', label: 'ADA cot', prep: 'Clear a lift path to the cot' },
-  dialysis_transfer: { short: 'DIA', label: 'Dialysis transfer', prep: 'Confirm the dialysis transport contact' },
-  animal_bay: { short: 'SVC', label: 'Service-animal bay', prep: 'Keep the bay clear for a service animal' },
-  general_cot: { short: 'COT', label: 'General cot', prep: 'Set up the cot' },
+export const KINDS: Record<Kind, { short: string; label: string; name: string; prep: string }> = {
+  oxygen_bay: { short: 'O2', label: 'Powered O2 bay', name: 'powered O2 bay', prep: 'Check power at the outlet' },
+  ada_cot: { short: 'ADA', label: 'ADA cot', name: 'ADA cot', prep: 'Clear a lift path to the cot' },
+  dialysis_transfer: { short: 'DIA', label: 'Dialysis transfer', name: 'dialysis transfer', prep: 'Confirm the dialysis transport contact' },
+  animal_bay: { short: 'SVC', label: 'Service-animal bay', name: 'service-animal bay', prep: 'Keep the bay clear for a service animal' },
+  general_cot: { short: 'COT', label: 'General cot', name: 'general cot', prep: 'Set up the cot' },
 };
 
 const REASONS: Record<string, string> = {
@@ -24,11 +24,7 @@ const REASONS: Record<string, string> = {
   TOKEN_NOT_ACTIVE_HERE: 'This token no longer holds a bay at this desk',
 };
 
-export function reasonText(code: string): string {
-  const [head, kind] = code.split(':');
-  if (head === 'CAPACITY_EXHAUSTED' && kind in KINDS) return `No ${KINDS[kind as Kind].label.replace(/^Powered /, 'powered ').replace(/^(Dialysis|Service|General)/, (m) => m.toLowerCase())} left in range`;
-  return REASONS[code] ?? code;
-}
+export const reasonText = (code: string): string => REASONS[code] ?? code;
 
 export type Shelter = {
   id: string | null;
@@ -55,7 +51,8 @@ export type Placement = {
   token: string | null;
   raw: unknown;
 };
-export type Unplaced = { ref: string; needs: Kind[]; code: string; detail: string };
+type Stated = { ref: string; needs: Kind[]; code: string; detail: string };
+export type Unplaced = Stated & { reason: string };
 export type Excluded = { code: string; reason: 'SHELTER_CLOSED' | 'SHELTER_IN_HAZARD_BUFFER'; meters: number };
 export type Hazard = { id: string | null; label: string; bufferMeters: number; ring: LonLat[]; buffer: LonLat[] };
 export type Plan = {
@@ -72,6 +69,7 @@ export type Plan = {
   excluded: Excluded[];
 };
 export type Scene = { fixture: string; hazard: Hazard; shelters: Shelter[]; households: Household[]; plan: Plan };
+type Draft = Omit<Plan, 'unplaced'> & { unplaced: Stated[] };
 
 type Geometry = { coordinates: LonLat[][] };
 const openRing = (g: Geometry): LonLat[] => g.coordinates[0].slice(0, -1);
@@ -80,7 +78,7 @@ function shelterCodes(shelters: { id?: string; code: string }[]): Map<string, st
   return new Map(shelters.filter((s) => s.id).map((s) => [s.id!, s.code]));
 }
 
-function planFrom(plan: any, codeOf: (id: string | null) => string | null): Plan {
+function planFrom(plan: any, codeOf: (id: string | null) => string | null): Draft {
   return {
     confirmed: false,
     eligible: plan.eligible_count,
@@ -95,20 +93,43 @@ function planFrom(plan: any, codeOf: (id: string | null) => string | null): Plan
       nearestMeters: a.nearest_distance_m, from: a.diverted_from_code ?? codeOf(a.diverted_from_shelter_id ?? null),
       heldFor: a.held_for ?? [], why: a.explanation ?? '', token: null, raw: a,
     })),
-    unplaced: plan.unplaced.map((u: any): Unplaced => ({ ref: u.case_ref, needs: u.needs, code: u.reason_code, detail: u.detail })),
+    unplaced: plan.unplaced.map((u: any): Stated => ({ ref: u.case_ref, needs: u.needs, code: u.reason_code, detail: u.detail })),
     excluded: plan.excluded_shelters.map((x: any): Excluded => ({ code: x.code, reason: x.reason, meters: Math.round(x.hazard_distance_m) })),
   };
 }
 
-export function sceneFromReplay(replay: any): Scene {
+const SHORT = 'CAPACITY_EXHAUSTED';
+
+// WHY: the planner's code names one kind even when a household needs several, so the wording is read off the same free counts the bay sheet prints.
+function shortage(needs: Kind[], siteList: SiteState[]): { reason: string; detail: string } {
+  const free = freeBays(siteList);
+  const wanted = KIND_ORDER.filter((kind) => needs.includes(kind));
+  const bundle = wanted.map((kind) => KINDS[kind].name).join(' + ');
+  const gone = wanted.filter((kind) => free[kind] < needs.filter((need) => need === kind).length);
+  if (!gone.length) return { reason: `No site has ${bundle} free together`, detail: `Each is free somewhere, but no open, hazard-clear site has ${bundle} free together.` };
+  const names = gone.map((kind) => KINDS[kind].name);
+  const left = wanted.filter((kind) => !gone.includes(kind)).map((kind) => `a free ${KINDS[kind].name}`).join(' and ');
   return {
+    reason: `No ${names.join(' or ')} left in range`,
+    detail: `Every open, hazard-clear ${names.join(' and ')} is committed to a higher-priority or scarcer case.`
+      + (left ? ` ${left[0].toUpperCase()}${left.slice(1)} remain${gone.length + 1 === wanted.length ? 's' : ''}, but this household needs ${bundle} together at one site.` : ''),
+  };
+}
+
+function sceneOf(base: Omit<Scene, 'plan'>, draft: Draft): Scene {
+  const siteList = sites({ shelters: base.shelters, plan: draft });
+  return { ...base, plan: { ...draft, unplaced: draft.unplaced.map((u): Unplaced => (
+    u.code.startsWith(SHORT) ? { ...u, ...shortage(u.needs, siteList) } : { ...u, reason: reasonText(u.code) })) } };
+}
+
+export function sceneFromReplay(replay: any): Scene {
+  return sceneOf({
     fixture: replay.fixture_version,
     hazard: { id: null, label: replay.hazard.label, bufferMeters: replay.hazard.buffer_meters, ring: openRing(replay.hazard.geometry), buffer: openRing(replay.hazard.buffer_geometry) },
     shelters: replay.shelters.map((s: any): Shelter => ({
       id: null, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status, capacity: s.capacity, held: null })),
     households: replay.households.map((h: any): Household => ({ id: null, ref: h.case_ref, needs: h.needs, at: [h.lon, h.lat] })),
-    plan: planFrom(replay.plan, () => null),
-  };
+  }, planFrom(replay.plan, () => null));
 }
 
 const HOLDS_A_BAY = new Set(['dispatched', 'in_transit', 'checked_in']);
@@ -116,16 +137,16 @@ const byRef = (a: { ref: string }, b: { ref: string }) => a.ref.localeCompare(b.
 
 const ONE_WAVE = 'This drill confirms one wave, so nothing is reserved for it.';
 
-function confirmedPlan(snapshot: any, rest: Plan, codeOf: (id: string | null) => string | null): Plan {
+function confirmedPlan(snapshot: any, rest: Draft, codeOf: (id: string | null) => string | null): Draft {
   const households = new Map<string, any>(snapshot.households.map((h: any) => [h.id, h]));
   const held = snapshot.assignments.filter((a: any) => HOLDS_A_BAY.has(a.status));
   const holding = new Set<string>(held.map((a: any) => a.household_id));
-  const released: Unplaced[] = [...new Set<string>(snapshot.assignments.map((a: any) => a.household_id))].filter((id) => !holding.has(id))
+  const released: Stated[] = [...new Set<string>(snapshot.assignments.map((a: any) => a.household_id))].filter((id) => !holding.has(id))
     .map((id) => ({ ref: households.get(id).case_ref, needs: households.get(id).needs, code: 'BAY_RELEASED',
       detail: 'The intake desk released this household’s bay back to the shelter’s capacity. This drill confirms one wave, so the household is not placed again.' }));
-  const leftOut = (u: { ref: string; needs: Kind[] }, detail: string): Unplaced => ({ ref: u.ref, needs: u.needs, code: 'NOT_IN_WAVE', detail });
+  const leftOut = (u: { ref: string; needs: Kind[] }, detail: string): Stated => ({ ref: u.ref, needs: u.needs, code: 'NOT_IN_WAVE', detail });
   // WHY: a fresh preview hands released bays to other households, so the shortages it reports are real only while it proposes nothing.
-  const simulated = (u: Unplaced) => rest.placements.length > 0 && u.code.startsWith('CAPACITY_EXHAUSTED');
+  const simulated = (u: Stated) => rest.placements.length > 0 && u.code.startsWith(SHORT);
   return {
     ...rest,
     confirmed: true,
@@ -160,7 +181,9 @@ export function sceneFromDrill(snapshot: any, plan: any): Scene {
     for (const slot of slots) out[slot.kind] = (out[slot.kind] ?? 0) + 1;
     return out;
   };
-  return {
+  // WHY: any stored assignment, held or released, means the drill's one wave was confirmed, so a reload never offers a second.
+  const draft = snapshot.assignments.length ? confirmedPlan(snapshot, proposed, codeOf) : proposed;
+  return sceneOf({
     fixture: snapshot.drill.fixture_version,
     hazard: { id: snapshot.hazard.id, label: snapshot.hazard.label, bufferMeters: snapshot.hazard.buffer_meters,
       ring: openRing(snapshot.hazard.geometry), buffer: openRing(snapshot.hazard.buffer_geometry) },
@@ -168,15 +191,13 @@ export function sceneFromDrill(snapshot: any, plan: any): Scene {
       id: s.id, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status,
       capacity: count(s.slots), held: count(s.slots.filter((slot: { held?: boolean }) => slot.held)) })),
     households: snapshot.households.map((h: any): Household => ({ id: h.id, ref: h.case_ref, needs: h.needs, at: [h.lon, h.lat] })),
-    // WHY: any stored assignment, held or released, means the drill's one wave was confirmed, so a reload never offers a second.
-    plan: snapshot.assignments.length ? confirmedPlan(snapshot, proposed, codeOf) : proposed,
-  };
+  }, draft);
 }
 
 export type SiteState = { shelter: Shelter; state: 'open' | 'closed' | 'buffer'; meters: number; rows: Placement[];
   kinds: { kind: Kind; capacity: number; used: number }[]; used: number; capacity: number };
 
-export function sites(scene: Scene): SiteState[] {
+export function sites(scene: { shelters: Shelter[]; plan: Pick<Plan, 'confirmed' | 'placements' | 'excluded'> }): SiteState[] {
   return scene.shelters.map((shelter) => {
     const excluded = scene.plan.excluded.find((x) => x.code === shelter.code);
     const rows = scene.plan.placements.filter((p) => p.to === shelter.code);
@@ -192,6 +213,12 @@ export function sites(scene: Scene): SiteState[] {
       capacity: kinds.reduce((n, k) => n + k.capacity, 0),
     };
   });
+}
+
+export function freeBays(siteList: SiteState[]): Record<Kind, number> {
+  const free: Record<Kind, number> = { oxygen_bay: 0, ada_cot: 0, dialysis_transfer: 0, animal_bay: 0, general_cot: 0 };
+  for (const site of siteList) if (site.state === 'open') for (const k of site.kinds) free[k.kind] += k.capacity - k.used;
+  return free;
 }
 
 export type BayCount = { held: number; usable: number };
@@ -230,7 +257,7 @@ export function diffPlans(title: string, before: Plan, after: Plan): PlanDiff {
     title,
     moved: after.placements.filter((p) => was.has(p.ref) && was.get(p.ref) !== p.to).map((p) => [p.ref, was.get(p.ref)!, p.to]),
     placed: after.placements.filter((p) => !was.has(p.ref)).map((p) => [p.ref, p.to]),
-    unplaced: after.unplaced.filter((u) => !wasUnplaced.has(u.ref)).map((u) => [u.ref, u.code]),
+    unplaced: after.unplaced.filter((u) => !wasUnplaced.has(u.ref)).map((u) => [u.ref, u.reason]),
     dropped: [...was.keys(), ...wasUnplaced].filter((ref) => !now.has(ref)).sort(),
   };
 }
@@ -275,5 +302,11 @@ export function findToken<T extends { intake_token: string }>(rows: T[], typed: 
     return rows.filter((r) => bare(r.intake_token) === scanned);
   }
   const q = bare(text);
-  return q ? rows.filter((r) => bare(r.intake_token).endsWith(q) || bare(r.intake_token).startsWith(q)) : rows;
+  return rows.filter((r) => bare(r.intake_token).includes(q));
+}
+
+export function whatToBring(needs: Kind[]): string {
+  const items = ['medications for 3 days', 'chargers for medical devices', 'ID if you have it',
+    ...(needs.includes('animal_bay') ? ['your service animal’s leash and food'] : [])];
+  return `Bring ${items.slice(0, -1).join(', ')}, and ${items.at(-1)}. Show your boarding token at the intake desk.`;
 }

@@ -9,7 +9,7 @@ import { chromium, type Page } from 'playwright';
 import { build } from 'vite';
 import { createSite } from '../../local-backend/src/site.ts';
 import { KEY, startStack } from '../../local-backend/tests/support.ts';
-import { KINDS, KIND_ORDER, qrPayload, type Kind } from '../src/model.ts';
+import { KINDS, KIND_ORDER, findToken, qrPayload, type Kind } from '../src/model.ts';
 
 await test('confirmed reloads are read-only, and every receiving shelter and every placed household gets its own handoff that admits just one isolated browser', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'baymuster-web-'));
@@ -157,7 +157,21 @@ await test('confirmed reloads are read-only, and every receiving shelter and eve
         await page.getByText(/^No token here matches/).waitFor();
         assert.deepEqual(await shown(visible), [], 'a cut-off scan leaves no arrival to act on');
       }
+      assert.equal(await page.getByLabel('Find a token').getAttribute('placeholder'), 'Search token or scan QR');
+      const [head, tail] = theirs[0].intake_token.split('-');
+      for (const typed of [tail.slice(0, 3), tail.slice(1, 4).toLowerCase(), tail.slice(-3), `#${head}-${tail}`]) {
+        await page.getByLabel('Find a token').fill(typed);
+        const found = await shown(visible);
+        assert.ok(found.includes(`Token ${theirs[0].intake_token}`), `typing ${typed} finds ${theirs[0].intake_token}`);
+        assert.deepEqual(found, findToken(theirs, typed).map((p) => `Token ${p.intake_token}`).sort(), `typing ${typed} shows every arrival it fits and no other`);
+      }
       await page.getByLabel('Find a token').fill('');
+    } else {
+      const bring = (await page.locator('aside.pnote').innerText()).replace(/\s+/g, ' ');
+      assert.match(bring, /^What to bring Bring medications for 3 days, chargers for medical devices,/);
+      assert.equal(/your service animal’s leash and food/.test(bring), theirs[0].needs.includes('animal_bay'), `${name} needs ${theirs[0].needs.join(' + ')}`);
+      assert.doesNotMatch(bring, /\bpet\b/i);
+      if (!theirs[0].needs.includes('animal_bay')) assert.doesNotMatch(bring, /animal|leash/i, `${name} has no animal to pack for`);
     }
     page.removeAllListeners('response');
     const body = await page.locator('body').innerHTML();

@@ -529,6 +529,140 @@ test('the supply cap appears on the strip only when the plan reaches it', async 
   await page.context().close();
 });
 
+const SHELTERS = ['Santa Rosa Veterans Memorial Building', 'Sonoma-Marin Fairgrounds', 'Finley Community Center', 'Healdsburg Community Center', 'Callinan Sports Center'];
+const BAYS = ['powered o2 bay', 'ada cot', 'dialysis transfer', 'service-animal bay', 'general cot'];
+
+pending.push(test('closing any one shelter never words a shortage the bay sheet contradicts, and closing Finley names oxygen power for H-02', async () => {
+  const page = await open(DESKTOP);
+  await page.getByRole('button', { name: /Start live drill/ }).click();
+  await page.getByRole('button', { name: /Review wave/ }).waitFor();
+  await fold(page, /^Why/).click();
+  for (const name of SHELTERS) {
+    await page.getByRole('button', { name: `Close ${name}` }).click();
+    await page.getByRole('heading', { name: `Closed ${name}` }).waitFor();
+    const sheet = (await page.getByRole('table', { name: /Shelter bays/ }).getByRole('img', { name: /free/ }).getAttribute('aria-label'))!.toLowerCase();
+    const free = Object.fromEntries(sheet.split(', ').map((part) => [part.split(': ')[0], Number.parseInt(part.split(': ')[1], 10)]));
+    assert.deepEqual(Object.keys(free), BAYS);
+    const rows = await page.locator('.dlist li').evaluateAll((items) => items.map((li) => ({ ref: li.querySelector('b')!.textContent!, reason: li.querySelector('.why')!.textContent! })));
+    const whys = await page.locator('.rc').evaluateAll((items) => items.map((item) => ({ ref: item.querySelector('b')!.textContent!, detail: item.querySelector('p')!.textContent! })));
+    assert.ok(rows.length > 0 && rows.length === whys.length);
+    for (const { ref, text } of [...rows.map((r) => ({ ref: r.ref, text: r.reason })), ...whys.map((w) => ({ ref: w.ref, text: w.detail }))]) {
+      const claim = /No (.+?) left in range|Every open, hazard-clear (.+?) is committed/.exec(text);
+      for (const bay of BAYS.filter((b) => (claim?.[1] ?? claim?.[2] ?? '').toLowerCase().includes(b))) {
+        assert.equal(free[bay], 0, `${name} closed: ${ref} reads “${text}” while the sheet shows ${free[bay]} ${bay} free`);
+      }
+    }
+    if (name === 'Finley Community Center') {
+      assert.deepEqual([free['powered o2 bay'], free['ada cot']], [0, 1]);
+      assert.equal(rows.find((r) => r.ref === 'H-02')!.reason, 'No powered O2 bay left in range');
+      assert.equal(whys.find((w) => w.ref === 'H-02')!.detail,
+        'Every open, hazard-clear powered O2 bay is committed to a higher-priority or scarcer case. A free ADA cot remains, but this household needs powered O2 bay + ADA cot together at one site.');
+      await fold(page, /newly unplaced/).click();
+      assert.match((await page.locator('.diff').innerText()).replace(/\s+/g, ' '), /H-02 unplaced · No powered O2 bay left in range/);
+    }
+    await page.getByRole('button', { name: `Reopen ${name}` }).click();
+    await page.getByRole('heading', { name: `Reopened ${name}` }).waitFor();
+  }
+  await page.context().close();
+}));
+
+for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844', PHONE, true]] as const) {
+  test(`Proof & cost and back return to the same confirmed live drill at ${name}, by the Back link and by the logo`, async () => {
+    const page = await closure(viewport, touch);
+    await confirm(page);
+    const drill = page.url();
+    const confirmed = (await tally(page).innerText()).replace(/\s+/g, ' ');
+    assert.match(confirmed, /^17 Confirmed · bays reserved of 20 placed/i);
+    for (const way of [/^Back/, 'BayMuster']) {
+      await page.getByRole('link', { name: /^Proof/ }).click();
+      await page.getByRole('heading', { name: 'What we checked, and how' }).waitFor();
+      await page.getByRole('link', { name: way }).click();
+      await page.getByRole('heading', { name: 'Wave confirmed · 17 households placed' }).waitFor();
+      assert.equal(page.url(), drill);
+      assert.equal((await tally(page).innerText()).replace(/\s+/g, ' '), confirmed);
+      assert.match(await page.locator('header.band').innerText(), /Live drill/i);
+      assert.equal(await page.getByRole('button', { name: /Start live drill/ }).count(), 0, 'the public replay did not take the drill’s place');
+    }
+    await page.context().close();
+  });
+
+  test(`a created link stays inside the handoff panel at ${name}`, async () => {
+    const page = await closure(viewport, touch);
+    await confirm(page);
+    for (const label of ['Shelter A intake desk', 'H-02 boarding pass']) {
+      await page.getByRole('button', { name: `Create link · ${label}` }).click();
+      await page.getByRole('link', { name: new RegExp(label) }).waitFor();
+    }
+    const measured = await page.evaluate(() => {
+      const section = [...document.querySelectorAll('section.sec')].find((s) => s.querySelector('h3')?.textContent?.startsWith('Handoff links'))!;
+      const panel = section.getBoundingClientRect();
+      const past = (el: Element) => Math.round(Math.max(el.getBoundingClientRect().right - panel.right, panel.left - el.getBoundingClientRect().left, 0));
+      return {
+        width: Math.round(panel.width),
+        links: [...section.querySelectorAll('a.ho')].map((a) => Math.round(a.getBoundingClientRect().width)),
+        clipped: [...section.querySelectorAll('.hl, .hl *, .ln > *, .grp h4 > *')].filter((el) => past(el) > 0).map((el) => `${(el.textContent ?? '').trim().slice(0, 24)} +${past(el)}px`),
+        scrolling: [...section.querySelectorAll('.ln, .grp h4'), ...document.querySelectorAll('.rail, html')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => `${el.className || el.tagName} +${el.scrollWidth - el.clientWidth}px`),
+      };
+    });
+    assert.ok(measured.width > 300 && measured.width <= viewport.width, `the panel is on screen: ${measured.width}px`);
+    assert.equal(measured.links.length, 2);
+    assert.ok(measured.links.every((width) => width >= 86), `each Open control keeps its full width: ${measured.links}`);
+    assert.deepEqual(measured.clipped, [], 'nothing in a handoff row reaches past the panel');
+    assert.deepEqual(measured.scrolling, [], 'no handoff row scrolls sideways');
+    await page.context().close();
+  });
+
+  test(`the first screen at ${name} says who BayMuster is for, links to its source, and leaves the proof header in plain words`, async () => {
+    const page = await open(viewport, touch);
+    const who = page.getByText(/^For county emergency dispatchers: /);
+    const start = page.getByRole('button', { name: /Start live drill/ });
+    for (const part of [tally(page), who, start]) {
+      const box = (await part.boundingBox())!;
+      assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, `ends at ${box.y + box.height}`);
+    }
+    assert.ok((await who.boundingBox())!.y < (await start.boundingBox())!.y);
+    const source = page.getByRole('link', { name: 'Source on GitHub' }).filter({ visible: true });
+    assert.equal(await source.count(), 1);
+    assert.equal(await source.getAttribute('href'), 'https://github.com/markmdev/baymuster');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+
+    await page.getByRole('link', { name: /^Proof/ }).click();
+    await page.getByRole('heading', { name: 'What we checked, and how' }).waitFor();
+    assert.match((await page.locator('header.band').innerText()).replace(/\s+/g, ' '), touch ? /Proof & cost Back$/i : /Proof & cost · 11 migrations · live on Amplify Gen 3 Source on GitHub Back to the drill$/i);
+    assert.doesNotMatch(await page.locator('header.band').innerText(), /\b[0-9a-f]{7}\b/);
+    assert.equal(await page.getByRole('link', { name: 'Source on GitHub' }).filter({ visible: true }).count(), 1);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    await page.getByRole('link', { name: /^Back/ }).click();
+    await start.waitFor();
+    assert.equal(page.url(), `${origin}/`);
+    await page.context().close();
+  });
+}
+
+test('on a phone no shelter marker or coordinate label is cut off or parked under a map control, in the replay and through a live drill', async () => {
+  const page = await open(PHONE, true);
+  const hidden = () => page.evaluate(() => {
+    const frame = document.querySelector('.mapwrap')!.getBoundingClientRect();
+    const controls = [...document.querySelectorAll('.maptools, .mapdock summary')].map((el) => el.getBoundingClientRect());
+    const marks = [
+      ...[...document.querySelectorAll('.map .sh')].map((g) => ({ what: `shelter ${g.querySelector('text')!.textContent}`, box: g.getBoundingClientRect() })),
+      ...[...document.querySelectorAll('.map text.gl:not(.k)')].map((t) => ({ what: `label ${t.textContent}`, box: t.getBoundingClientRect() })),
+    ];
+    const cut = (b: DOMRect) => b.left < frame.left || b.right > frame.right || b.top < frame.top || b.bottom > frame.bottom;
+    const under = (b: DOMRect) => controls.some((c) => b.left < c.right && b.right > c.left && b.top < c.bottom && b.bottom > c.top);
+    return { shelters: marks.filter((m) => m.what.startsWith('shelter')).length, bad: marks.filter((m) => cut(m.box) || under(m.box)).map((m) => m.what) };
+  });
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'replay');
+  await page.getByRole('button', { name: /Start live drill/ }).click();
+  await page.getByRole('button', { name: /Review wave/ }).waitFor();
+  await page.getByRole('button', { name: 'Initial' }).waitFor();
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'live drill, with the perimeter tools over the map');
+  await page.getByRole('button', { name: 'Wind shift south' }).click();
+  await page.getByRole('heading', { name: 'Perimeter: Wind shift south' }).waitFor();
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'after the wind shift');
+  await page.context().close();
+});
+
 test('on a phone the replay opens with the tally and Start live drill on the first screen', async () => {
   const page = await open(PHONE, true);
   for (const part of [tally(page), page.getByRole('button', { name: /Start live drill/ })]) {

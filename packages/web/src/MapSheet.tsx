@@ -105,7 +105,7 @@ export function MapSheet({ scene, filter, hot, theme, intro, toolsShown, editing
         pxPerKm: Math.abs(gl.project([bounds[0] + 0.1, bounds[1]]).x - gl.project([bounds[0], bounds[1]]).x) / (11.119 * Math.cos((bounds[1] * Math.PI) / 180)),
       }
     : fitProjection(bounds, width, height, pad);
-  const inset: Pad = phone ? { t: toolsShown ? 70 : 22, r: 20, b: 46, l: 20 } : { t: 70, r: 26, b: 62, l: 26 };
+  const inset: Pad = phone ? { t: toolsShown ? 80 : 26, r: 26, b: 46, l: 26 } : { t: 70, r: 26, b: 62, l: 26 };
   const liveRing = draft ?? tween;
   const m = mapModel(scene, projection, width, height, inset, filter, liveRing ?? undefined);
   const first = introKey === planKey;
@@ -189,11 +189,11 @@ export function MapSheet({ scene, filter, hot, theme, intro, toolsShown, editing
         </defs>
 
         {!gl && countyRings.map((ring, i) => <path key={i} className="county" d={pathOf(ring.map(projection.project), true)} />)}
-        {lines.lons.map((g) => {
+        {!phone && lines.lons.map((g) => {
           const x = projection.project([g.value, west[1]])[0];
           return <Fragment key={`x${g.value}`}><line className="neat" x1={x} x2={x} y1={height - 7} y2={height} /><text className="gl" x={x + 4} y={height - 6}>{g.label}</text></Fragment>;
         })}
-        {lines.lats.map((g) => {
+        {!phone && lines.lats.map((g) => {
           const y = projection.project([west[0], g.value])[1];
           return <Fragment key={`y${g.value}`}><line className="neat" y1={y} y2={y} x1={width - 7} x2={width} /><text className="gl" x={width - 6} y={y - 4} textAnchor="end">{g.label}</text></Fragment>;
         })}
