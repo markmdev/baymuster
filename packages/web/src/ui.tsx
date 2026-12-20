@@ -133,35 +133,6 @@ export function ThemeButton({ theme, toggle }: { theme: Theme; toggle: () => voi
   );
 }
 
-export function Markdown({ text }: { text: string }) {
-  const blocks: ReactNode[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
-  const flush = () => {
-    if (!list) return;
-    const items = list.items.map((item, i) => <li key={i}><span>{item}</span></li>);
-    blocks.push(list.ordered ? <ol key={blocks.length}>{items}</ol> : <ul key={blocks.length}>{items}</ul>);
-    list = null;
-  };
-  for (const line of text.split('\n')) {
-    const bullet = /^- (.*)$/.exec(line);
-    const numbered = /^\d+\. (.*)$/.exec(line);
-    if (bullet || numbered) {
-      const ordered = Boolean(numbered);
-      if (!list || list.ordered !== ordered) {
-        flush();
-        list = { ordered, items: [] };
-      }
-      list.items.push((bullet ?? numbered)![1]);
-      continue;
-    }
-    flush();
-    if (line.startsWith('## ')) blocks.push(<h4 className="cap" key={blocks.length}>{line.slice(3)}</h4>);
-    else if (line.trim()) blocks.push(<p key={blocks.length}>{line}</p>);
-  }
-  flush();
-  return <>{blocks}</>;
-}
-
 export function Fold({ title, meta, className = '', children }: { title: ReactNode; meta?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <details className={`fold ${className}`}>

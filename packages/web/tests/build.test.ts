@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -66,6 +67,17 @@ test('the proof page reads without JavaScript', () => {
   const text = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
   for (const phrase of ['What we checked, and how', '19 of 20 placed', '71 of 71 checks pass', '$0 a month', '18.49 MB measured on hosted PostgreSQL 17.9', 'Four routes, two prerendered']) assert.ok(text.includes(phrase), phrase);
   assert.ok(!text.includes('Measure 10 previews'), 'the proof page starts no drill of its own');
+});
+
+test('the proof receipt lists every migration in the repository by name and content hash', () => {
+  const directory = new URL('../../../migrations/', import.meta.url);
+  const onDisk = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()
+    .map((name) => `${name} ${createHash('sha256').update(readFileSync(new URL(name, directory), 'utf8')).digest('hex').slice(0, 12)}`);
+  const proof = JSON.parse(readFileSync(new URL('../src/data/proof.json', import.meta.url), 'utf8'));
+  assert.ok(onDisk.length > 0);
+  assert.deepEqual(proof.platform.migrations, onDisk);
+  const page = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
+  assert.ok(page.includes(`The same ${onDisk.length} migrations`), 'the proof page counts the migrations in the repository');
 });
 
 test('exactly the pages the proof page calls prerendered ship with their content', () => {

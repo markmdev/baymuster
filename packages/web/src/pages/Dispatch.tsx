@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import replayData from '../data/replay.json';
 import { backendReady, persona } from '../backend.ts';
 import { BackendError, failureText, isSignedIn, newKey, rows, rpc, startLiveDrill, type Client } from '../calls.ts';
@@ -6,18 +7,19 @@ import { closeRing } from '../geo.ts';
 import { BayMatrix, Muster, Target } from '../instruments.tsx';
 import { MapSheet } from '../MapSheet.tsx';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
+import { useOnReturn } from '../shared-hooks/useOnReturn.ts';
 import { useWindowEvent } from '../shared-hooks/useWindowEvent.ts';
 import {
   FILTERS, KINDS, PRIORITY_ORDERS, bayCount, diffPlans, km, matchesFilter, planWords, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites,
   type Filter, type Kind, type LonLat, type PlanDiff, type PlanWords, type Scene, type SiteState,
 } from '../model.ts';
-import { Badges, Band, Fold, Icon, Markdown, O2, Popover, Square, ThemeButton, Token, useTheme } from '../ui.tsx';
+import { Badges, Band, Fold, Icon, O2, Popover, Square, ThemeButton, Token, useTheme } from '../ui.tsx';
 
 const replayScene = sceneFromReplay(replayData);
 const PRESET_NAMES: Record<string, string> = { initial: 'Initial', wind_shift_south: 'Wind shift south' };
 
 type Preset = { key: string; label: string; ring: LonLat[] };
-type Handoff = { label: string; kind: 'shelter' | 'household'; id: string };
+type Handoff = { kind: 'shelter' | 'household'; id: string; name: string };
 type Handoffs = { pending: Invite[]; busy: boolean; create: (h: Handoff) => void };
 type Invite = { id: string; shelter_id: string | null; household_id: string | null; expires_at: string; href?: string };
 type Live = { drillId: string; snapshot: any; scene: Scene; pending: Invite[] };
@@ -31,12 +33,14 @@ async function pendingInvites(client: Client, drillId: string): Promise<Invite[]
 const sameRing = (a: LonLat[], b: LonLat[]) => a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-6 && Math.abs(p[1] - b[i][1]) < 1e-6);
 const hazardTitle = (label: string) => label.replace(/ \(drill\)$/, '');
 const special = (needs: Kind[]) => needs.filter((n) => n !== 'general_cot');
+const handoffLabel = (h: Handoff) => (h.kind === 'shelter' ? `Shelter ${h.name} intake desk` : `${h.name} boarding pass`);
 
 export function Dispatch({ staticSize }: { staticSize?: { width: number; height: number } }) {
   const [theme, toggleTheme] = useTheme();
   const [live, setLive] = useState<Live | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [diff, setDiff] = useState<PlanDiff | null>(null);
   const [filter, setFilter] = useState<Filter | null>(null);
   const [review, setReview] = useState(false);
@@ -47,6 +51,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const [tilesLive, setTilesLive] = useState(false);
   const [hot, setHot] = useState<string | null>(null);
   const client = useMemo(() => (backendReady && typeof window !== 'undefined' ? persona('dispatch') : null), []);
+  const rechecking = useRef(false);
 
   const scene = live?.scene ?? replayScene;
   const plan = scene.plan;
@@ -73,6 +78,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   async function run(label: string, work: () => Promise<void>) {
     setBusy(label);
     setError(null);
+    setNotice(null);
     try {
       await work();
     } catch (e) {
@@ -130,9 +136,35 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     return replan(`Priority ${chosen.label}`, async () => ({ ok: true }), id);
   };
 
+  async function recheck(): Promise<Scene> {
+    const { drillId, pending: seen } = live!;
+    const next = await load(drillId);
+    flushSync(() => setLive((current) => (current?.drillId === drillId ? {
+      ...next,
+      pending: [
+        ...current.pending.filter((i) => !seen.some((s) => s.id === i.id) && !next.pending.some((n) => n.id === i.id)),
+        ...next.pending.map((i) => ({ ...i, href: current.pending.find((old) => old.id === i.id)?.href })),
+      ],
+    } : current)));
+    return next.scene;
+  }
+
+  useOnReturn(() => {
+    if (!confirmed || rechecking.current) return;
+    rechecking.current = true;
+    void recheck().catch((e) => setError(failureText(e))).finally(() => { rechecking.current = false; });
+  });
+
   const createInvite = (h: Handoff) => run('Creating link', async () => {
     const drillId = live!.drillId;
     const intake = h.kind === 'shelter';
+    const now = await recheck();
+    const receiving = intake ? now.shelters.find((s) => s.id === h.id)?.code : null;
+    if (!now.plan.placements.some((p) => (intake ? p.to === receiving : p.householdId === h.id))) {
+      throw new BackendError('BAY_RELEASED', 200, intake
+        ? `No link was created: every bay at Shelter ${h.name} has been released.`
+        : `No link was created: ${h.name}’s bay was released at the intake desk.`);
+    }
     const invite = await rpc(client!, 'create_drill_invite', {
       p_drill_id: drillId, p_role: intake ? 'shelter_supervisor' : 'resident', [`p_${h.kind}_id`]: h.id,
     });
@@ -142,14 +174,9 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     setLive((current) => current?.drillId === drillId ? { ...current, pending: [issued, ...current.pending] } : current);
   });
 
-  useWindowEvent('focus', () => {
-    if (!confirmed || !client || !live?.pending.length) return;
-    const { drillId, pending } = live;
-    void pendingInvites(client, drillId).then((active) => {
-      setLive((current) => current?.pending === pending ? {
-        ...current, pending: active.map((i) => ({ ...i, href: pending.find((old) => old.id === i.id)?.href })),
-      } : current);
-    }, (e) => setError(failureText(e)));
+  const printBrief = () => run('Checking the wave', async () => {
+    await recheck();
+    window.print();
   });
 
   const confirm = () => run('Confirming the wave', async () => {
@@ -158,16 +185,16 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
       p_drill_id: current.drillId, p_hazard_id: current.scene.hazard.id, p_expected_state_version: current.scene.plan.stateVersion,
       p_idempotency_key: newKey(), p_plan_json: current.scene.plan.placements.map((p) => p.raw) });
     setReview(false);
-    if (!wave.ok) {
-      const next = await load(current.drillId);
-      setDiff(diffPlans('Plan refreshed', current.scene.plan, next.scene.plan));
-      setLive(next);
-      throw new BackendError(wave.code, 200, 'Nothing was reserved: the drill changed after this plan was built. Review the fresh plan below.');
-    }
     const next = await load(current.drillId);
-    setEditing(false);
-    setDiff(null);
     setLive(next);
+    if (wave.ok || next.scene.plan.confirmed) {
+      setEditing(false);
+      setDiff(null);
+      if (!wave.ok) setNotice('This drill was already confirmed in another window. This attempt changed nothing: the confirmed wave is below.');
+      return;
+    }
+    setDiff(diffPlans('Plan refreshed', current.scene.plan, next.scene.plan));
+    throw new BackendError(wave.code, 200, 'Nothing was reserved: the drill changed after this plan was built. Review the fresh plan below.');
   });
 
   useOnOpen(() => {
@@ -194,7 +221,6 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     if (e.key === 'Escape') setReview(false);
   });
 
-  const brief = live?.snapshot.briefs.find((b: any) => b.audience === 'dispatch_only');
   const unplacedCount = plan.unplaced.length;
   const title = hazardTitle(scene.hazard.label);
 
@@ -255,6 +281,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
             <div className="m-top">
               <Muster plan={plan} bays={bayCount(siteList)} words={words} />
               {error && <p className="alert" role="alert"><Icon name="alert" /><span>{error}</span></p>}
+              {notice && <p className="note" role="status"><Icon name="check" /><span>{notice}</span></p>}
               {!live && (
                 <div className="cta">
                   <button className="btn pri big" onClick={() => void start()} disabled={!backendReady || busy !== null}>{busy ?? 'Start live drill'} {!busy && <Icon name="arrow" size={16} />}</button>
@@ -266,17 +293,21 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
               {handoffs && (
                 <>
                   <section className="hand">
-                    <h3><Seal />Wave confirmed · {plan.placed} household{plan.placed === 1 ? '' : 's'} placed</h3>
-                    <p>Every placed household&rsquo;s equipment is reserved. Each shelter below has a link for its intake desk, and each household a link for its boarding pass. A link works once: create it, then open it in a new tab.</p>
+                    <h3><Seal />Wave confirmed · {plan.placed === 0 ? 'every bay released' : `${plan.placed} household${plan.placed === 1 ? '' : 's'} placed`}</h3>
+                    <p>{plan.placed === 0
+                      ? 'Every bay in this wave was released at its intake desk, so nothing is reserved now. This drill confirms one wave: start a fresh drill to plan again.'
+                      : 'Every placed household’s equipment is reserved. Each shelter below has a link for its intake desk, and each household a link for its boarding pass. A link works once: create it, then open it in a new tab.'}</p>
                     <div className="row2">
-                      <button className="txt" onClick={() => window.print()}><Icon name="print" />Print dispatch brief</button>
+                      <button className="txt" onClick={() => void printBrief()} disabled={busy !== null}><Icon name="print" />Print dispatch brief</button>
                       <button className="txt" onClick={() => void start()} disabled={busy !== null}>Start a fresh drill<Icon name="arrow" /></button>
                     </div>
                   </section>
-                  <section className="sec">
-                    <h3>Handoff links<span>{plan.placements.length} placements</span></h3>
-                    <WavePlan siteList={siteList} scene={scene} filter={filter} handoffs={handoffs} />
-                  </section>
+                  {plan.placed > 0 && (
+                    <section className="sec">
+                      <h3>Handoff links<span>{plan.placements.length} placements</span></h3>
+                      <WavePlan siteList={siteList} scene={scene} filter={filter} handoffs={handoffs} />
+                    </section>
+                  )}
                 </>
               )}
               {diff && <DiffCard key={JSON.stringify(diff)} diff={diff} scene={scene} />}
@@ -335,9 +366,14 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
 
             <div className="m-plan">
               <section className="printonly">
-                <h1>{brief?.title ?? 'Dispatch brief'}</h1>
+                <h1>{confirmed ? 'Dispatch brief' : 'Proposed dispatch plan'}</h1>
                 <p>{title} · {words.state} · {plan.placed} of {plan.eligible} placed · printed {new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC</p>
-                {brief && <div className="brief"><Markdown text={brief.body_markdown} /></div>}
+                <h2>Situation</h2>
+                <p>Fire perimeter: {title}. Warning buffer {scene.hazard.bufferMeters.toLocaleString('en-US')} m. {plan.eligible} households inside.</p>
+                {plan.priority && <>
+                  <h2>Priority order</h2>
+                  <ol>{plan.priority.map((kind) => <li key={kind}><O2 text={KINDS[kind].label} /></li>)}</ol>
+                </>}
                 {unplacedCount > 0 && <>
                   <h2>{words.unplaced} · {unplacedCount}</h2>
                   {plan.unplaced.map((u) => (
@@ -428,19 +464,20 @@ function MapKey({ bufferKm, words }: { bufferKm: string; words: PlanWords }) {
 }
 
 function HandoffLink({ target, handoffs }: { target: Handoff; handoffs: Handoffs }) {
+  const label = handoffLabel(target);
   const pending = handoffs.pending.filter((i) => i[`${target.kind}_id`] === target.id);
   const href = pending.find((i) => i.href)?.href;
   if (href) {
     return (
       <span className="hl">
-        <a className="ho ready" href={href} target="_blank" rel="noopener" aria-label={`Open ${target.label} in a new tab`}>Open <Icon name="ext" size={12} /></a>
+        <a className="ho ready" href={href} target="_blank" rel="noopener" aria-label={`Open ${label} in a new tab`}>Open <Icon name="ext" size={12} /></a>
         <small>Link ready · single use</small>
       </span>
     );
   }
   return (
     <span className="hl">
-      <button className="ho" disabled={handoffs.busy} onClick={() => handoffs.create(target)} aria-label={`${pending.length ? 'New link' : 'Create link'} · ${target.label}`}>
+      <button className="ho" disabled={handoffs.busy} onClick={() => handoffs.create(target)} aria-label={`${pending.length ? 'New link' : 'Create link'} · ${label}`}>
         {pending.length ? 'New link' : 'Create link'}
       </button>
       {pending.length > 0 && <small>{pending.length} unused</small>}
@@ -455,13 +492,13 @@ function WavePlan({ siteList, scene, filter, handoffs = null }: { siteList: Site
         <div className="grp" key={s.shelter.code}>
           <h4>
             <Square code={s.shelter.code} />{s.shelter.name}<span>{s.rows.length}</span>
-            {handoffs && <HandoffLink handoffs={handoffs} target={{ label: `Shelter ${s.shelter.code} intake desk`, kind: 'shelter', id: s.shelter.id! }} />}
+            {handoffs && <HandoffLink handoffs={handoffs} target={{ kind: 'shelter', id: s.shelter.id!, name: s.shelter.code }} />}
           </h4>
           {s.rows.map((p) => (
             <div className={`ln${handoffs ? ' wl' : ''}${matchesFilter(scene, p.ref, filter) ? '' : ' dim'}`} key={p.ref}>
               <span className="ref">{p.ref}</span><Badges needs={special(p.needs)} /><span className="km">{km(p.meters)}</span>
               {p.token ? <span className="tk"><Token value={p.token} /></span> : <span className="fr">{p.from ? `nearest was ${p.from}` : ''}</span>}
-              {handoffs && <HandoffLink handoffs={handoffs} target={{ label: `${p.ref} boarding pass`, kind: 'household', id: p.householdId! }} />}
+              {handoffs && <HandoffLink handoffs={handoffs} target={{ kind: 'household', id: p.householdId!, name: p.ref }} />}
             </div>
           ))}
         </div>

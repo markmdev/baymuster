@@ -11,7 +11,7 @@ import { createSite } from '../../local-backend/src/site.ts';
 import { KEY, startStack } from '../../local-backend/tests/support.ts';
 import { KINDS, KIND_ORDER, qrPayload, type Kind } from '../src/model.ts';
 
-test('confirmed reloads are read-only, and every receiving shelter and any placed household gets a deliberate handoff that admits just one isolated browser', async (t) => {
+test('confirmed reloads are read-only, and every receiving shelter and every placed household gets its own handoff that admits just one isolated browser', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'baymuster-web-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const site = createSite({ directory, config: {} });
@@ -79,28 +79,32 @@ test('confirmed reloads are read-only, and every receiving shelter and any place
     assert.equal(await page.locator('[aria-label^="Token "]').count(), 0);
   }
 
-  const { rows: placed }: { rows: { code: string; shelter_id: string; case_ref: string; needs: Kind[]; held_for: string[] }[] } = await stack.admin.query(
-    `select s.code, a.shelter_id, h.case_ref, h.needs, a.held_for from public.dispatch_assignments a
+  type Placed = { code: string; shelter_id: string; household_id: string; case_ref: string; needs: Kind[]; intake_token: string };
+  const { rows: placed }: { rows: Placed[] } = await stack.admin.query(
+    `select s.code, a.shelter_id, a.household_id, h.case_ref, h.needs, a.intake_token from public.dispatch_assignments a
        join public.shelters s on s.id = a.shelter_id join public.household_registry h on h.id = a.household_id
       where a.drill_id = $1 order by s.code, h.case_ref`, [drillId]);
   const receiving = [...new Set(placed.map((p) => p.code))];
   assert.deepEqual(receiving, ['A', 'B', 'C', 'D', 'E']);
-  const featured = new Set(placed.flatMap((p) => p.held_for));
-  const ordinary = placed.findLast((p) => !featured.has(p.case_ref) && p.held_for.length === 0)!;
-  assert.ok(!['A', 'B'].includes(ordinary.code), 'the household handoff is one the old sample menu never offered');
+  assert.equal(new Set(placed.map((p) => p.intake_token)).size, placed.length);
   assert.equal(await dispatch.getByRole('button', { name: /^Create link · Shelter [A-E] intake desk$/ }).count(), receiving.length);
   assert.equal(await dispatch.getByRole('button', { name: /^Create link · H-\d+ boarding pass$/ }).count(), placed.length);
 
-  const handoffs: ['shelter' | 'household', string][] = [...receiving.map((code): ['shelter', string] => ['shelter', code]), ['household', ordinary.case_ref]];
+  const handoffs: ['shelter' | 'household', string][] = [
+    ...receiving.map((code): ['shelter', string] => ['shelter', code]), ...placed.map((p): ['household', string] => ['household', p.case_ref])];
   for (const [index, [target, name]] of handoffs.entries()) {
     const intake = target === 'shelter';
     const label = new RegExp(intake ? `Shelter ${name} intake desk` : `${name} boarding pass`);
+    const theirs = placed.filter((p) => (intake ? p.code : p.case_ref) === name);
+    const recipient = theirs[0][`${target}_id`];
+    assert.ok(theirs.length > 0 && theirs.length < placed.length);
     await dispatch.getByRole('button', { name: label }).click();
     const link = dispatch.getByRole('link', { name: label });
     await link.waitFor();
     const url = new URL((await link.getAttribute('href'))!, origin);
     const params = new URLSearchParams(url.hash.slice(1));
-    assert.ok(params.get('invite') && params.get('drill') === drillId && params.get(target));
+    assert.ok(params.get('invite') && params.get('drill') === drillId);
+    assert.equal(params.get(target), recipient, `the control named ${name} hands off to ${name}`);
     assert.equal(url.pathname, intake ? '/intake' : '/pass');
     assert.equal(mints, index + 1);
     assert.deepEqual(await counts(), { issued: index + 1, spent: index });
@@ -135,24 +139,24 @@ test('confirmed reloads are read-only, and every receiving shelter and any place
       `select m.role, m.shelter_id, m.household_id from public.drill_invites i
         join public.drill_memberships m on m.drill_id = i.drill_id and m.user_id = i.used_by
         where i.drill_id = $1 and i.role = $2 and coalesce(i.shelter_id, i.household_id) = $3`,
-      [drillId, intake ? 'shelter_supervisor' : 'resident', params.get(target)]);
+      [drillId, intake ? 'shelter_supervisor' : 'resident', recipient]);
     assert.deepEqual(rows, [{ role: intake ? 'shelter_supervisor' : 'resident',
-      shelter_id: params.get('shelter'), household_id: params.get('household') }]);
-    const assignments: Record<string, string>[] = (await stack.admin.query(
-      'select shelter_id, household_id, intake_token from public.dispatch_assignments where drill_id = $1', [drillId])).rows;
-    const allowed: Record<string, string>[] = assignments.filter((a) => a[target + '_id'] === params.get(target));
-    assert.ok(allowed.length > 0 && allowed.length < assignments.length);
+      shelter_id: intake ? recipient : null, household_id: intake ? null : recipient }]);
     const tokens = page.locator('[aria-label^="Token "]');
-    assert.equal(await tokens.count(), allowed.length);
+    const shown = async (found = tokens) => (await found.evaluateAll((all) => all.map((f) => f.getAttribute('aria-label')))).sort();
+    assert.deepEqual(await shown(), theirs.map((p) => `Token ${p.intake_token}`).sort(), `${name} receives exactly its own tokens`);
     if (intake) {
-      const here = placed.filter((p) => p.code === name);
-      assert.equal(allowed.length, here.length);
-      const expected = KIND_ORDER.filter((kind) => here.some((p) => p.needs.includes(kind))).map((kind) => KINDS[kind].label);
+      const expected = KIND_ORDER.filter((kind) => theirs.some((p) => p.needs.includes(kind))).map((kind) => KINDS[kind].label);
       assert.deepEqual(await page.locator('aside.brief li svg').evaluateAll((marks) => marks.map((m) => m.getAttribute('aria-label'))), expected,
         `Shelter ${name} prepares only the equipment reserved there`);
-      await page.getByLabel('Find a token').fill(qrPayload(allowed[0].intake_token));
-      assert.deepEqual(await page.locator('article.arr:visible [aria-label^="Token "]').evaluateAll((found) => found.map((f) => f.getAttribute('aria-label'))),
-        [`Token ${allowed[0].intake_token}`], 'a scanned pass finds its own arrival');
+      const visible = page.locator('article.arr:visible [aria-label^="Token "]');
+      await page.getByLabel('Find a token').fill(qrPayload(theirs[0].intake_token));
+      assert.deepEqual(await shown(visible), [`Token ${theirs[0].intake_token}`], 'a scanned pass finds its own arrival');
+      for (const partial of ['BAYMUSTER:', qrPayload(theirs[0].intake_token).slice(0, -1)]) {
+        await page.getByLabel('Find a token').fill(partial);
+        await page.getByText(/^No token here matches/).waitFor();
+        assert.deepEqual(await shown(visible), [], 'a cut-off scan leaves no arrival to act on');
+      }
       await page.getByLabel('Find a token').fill('');
     }
     page.removeAllListeners('response');
@@ -161,12 +165,15 @@ test('confirmed reloads are read-only, and every receiving shelter and any place
     const network = (await Promise.all(payloads)).join('\n');
     for (const text of [body, network]) {
       assert.equal(restricted.filter((v) => text.includes(v)).length, 0);
-      for (const a of assignments) assert.equal(text.includes(a.intake_token), allowed.includes(a));
+      for (const p of placed) assert.equal(text.includes(p.intake_token), theirs.includes(p), `${p.case_ref}’s token in what ${name} received`);
     }
     await page.reload();
     await tokens.first().waitFor();
     await refuse(page, url.href);
-    await refuse(await isolatedPage(), url.href);
+    await page.close();
+    const stranger = await isolatedPage();
+    await refuse(stranger, url.href);
+    await stranger.close();
     await dispatch.reload();
     await confirmed.waitFor();
     assert.equal(await dispatch.getByText(/unused/).count(), 0);

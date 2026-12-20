@@ -79,13 +79,23 @@ test('a proposal never borrows the words of a reservation', () => {
   assert.deepEqual([reserved.bays, reserved.free], ['reserved', 'Free now']);
 });
 
-test('find a token works from the last three characters, with or without the dash', () => {
+test('find a token works from the last three characters or the token typed from its start, with or without the dash', () => {
   const rows = [{ intake_token: 'BM-6AG9VS' }, { intake_token: 'BM-D175TC' }];
   assert.deepEqual(findToken(rows, '9vs'), [rows[0]]);
   assert.deepEqual(findToken(rows, 'bm-d17'), [rows[1]]);
+  assert.deepEqual(findToken(rows, 'bmd175tc'), [rows[1]]);
   assert.equal(findToken(rows, '').length, 2);
+  assert.equal(findToken(rows, ' \n\t').length, 2);
   assert.equal(findToken(rows, 'zzz').length, 0);
   assert.deepEqual(tokenParts('BM-6AG9VS'), ['BM-6AG', '9VS']);
+});
+
+test('a typed shorthand matches the end of a token, never its middle, and a real suffix collision stays visible', () => {
+  const rows = [{ intake_token: 'BM-12Q7KT' }, { intake_token: 'BM-Q7KT45' }, { intake_token: 'BM-9XQ7KT' }];
+  assert.deepEqual(findToken(rows, '7kt'), [rows[0], rows[2]]);
+  assert.deepEqual(findToken(rows, 'q7kt'), [rows[0], rows[2]]);
+  assert.deepEqual(findToken(rows, 'kt45'), [rows[1]]);
+  assert.deepEqual(findToken(rows, 'g9v'), []);
 });
 
 test('the QR payload a boarding pass shows finds that arrival and no other', () => {
@@ -98,10 +108,31 @@ test('the QR payload a boarding pass shows finds that arrival and no other', () 
   assert.equal(findToken(rows, qrPayload('BM-000000')).length, 0);
 });
 
+test('a cut-off scan matches no arrival: a scanned payload has to carry a whole token', () => {
+  const rows = [{ intake_token: 'BM-6AG9VS' }, { intake_token: 'BM-D175TC' }];
+  for (const partial of ['BAYMUSTER:', 'baymuster: ', 'BAYMUSTER:BM-', 'BAYMUSTER:BM-6AG', 'BAYMUSTER:9VS', 'BAYMUSTER:BM-6AG9VS9']) {
+    assert.deepEqual(findToken(rows, partial), [], partial);
+  }
+});
+
 test('reason codes read as plain sentences and distances as kilometres', () => {
   assert.equal(reasonText('CAPACITY_EXHAUSTED:dialysis_transfer'), 'No dialysis transfer left in range');
-  assert.equal(reasonText('SHELTER_CLOSED'), 'Only compatible site is closed');
   assert.equal(km(7421), '7.4 km');
+});
+
+test('a household with no usable site is never told it has only one site', () => {
+  const closed: Plan = { ...scene.plan, unplaced: [{ ref: 'H-05', needs: ['dialysis_transfer'], code: 'SHELTER_CLOSED', detail: '' }] };
+  const buffered: Plan = { ...scene.plan, unplaced: [{ ref: 'H-05', needs: ['dialysis_transfer'], code: 'SHELTER_IN_HAZARD_BUFFER', detail: '' }] };
+  const projection = fitProjection(COUNTY_VIEW, 732, 844, pad);
+  const words = [reasonText('SHELTER_CLOSED'), reasonText('SHELTER_IN_HAZARD_BUFFER'),
+    ...[closed, buffered].flatMap((plan) => {
+      const m = mapModel({ ...scene, plan }, projection, 732, 844, pad, null);
+      return [...m.north, ...m.east].filter((c) => c.title.startsWith('H-05')).map((c) => c.note);
+    })];
+  assert.equal(words.length, 4);
+  for (const text of words) assert.doesNotMatch(text, /only/i, text);
+  assert.equal(reasonText('SHELTER_CLOSED'), 'No compatible site open outside buffer');
+  assert.equal(reasonText('SHELTER_IN_HAZARD_BUFFER'), 'No compatible site outside the buffer');
 });
 
 test('the county sheet keeps every household and the three numbered diversions on the page', () => {
@@ -135,38 +166,80 @@ test('perimeter helpers: area, scaling about the centre, closed six-decimal ring
   assert.ok(lines.lats.some((l) => /38°30′?'?N/.test(l.label)), lines.lats.map((l) => l.label).join(' '));
 });
 
+const ring = { coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]] };
+const household = (id: string, case_ref: string, needs: string[]) => ({ id, case_ref, needs, lon: 0, lat: 0 });
+const shelter = (id: string, code: string) => ({ id, code, name: `Site ${code}`, short_name: code, public_address: 'x, Town', status: 'open', lon: 0, lat: 0, slots: [{ kind: 'oxygen_bay' }] });
+const stored = (household_id: string, shelter_id: string, status: string, more = {}) => ({
+  household_id, shelter_id, status, intake_token: `BM-${household_id.toUpperCase()}000`, distance_m: 7000, nearest_distance_m: 7000, diverted_from_shelter_id: null, held_for: [], ...more });
+const drill = (assignments: unknown[]) => ({
+  drill: { fixture_version: 'test' }, hazard: { id: 'z', label: 'Fire', buffer_meters: 1500, geometry: ring, buffer_geometry: ring },
+  shelters: [shelter('sa', 'A'), shelter('sb', 'B')],
+  households: [household('h1', 'H-01', ['oxygen_bay']), household('h2', 'H-02', ['oxygen_bay', 'ada_cot']), household('h3', 'H-03', ['dialysis_transfer']), household('h5', 'H-05', ['dialysis_transfer'])],
+  assignments,
+});
+const DIALYSIS_FIRST = ['dialysis_transfer', 'oxygen_bay', 'ada_cot', 'animal_bay', 'general_cot'];
+const fresh = (assignments: unknown[], unplaced: unknown[], more = {}) => ({
+  eligible_count: assignments.length + unplaced.length, placed_count: assignments.length, upper_bound: assignments.length, state_version: 4,
+  already_placed_count: 0, excluded_shelters: [], priority_order: DIALYSIS_FIRST, assignments, unplaced, ...more });
+const proposes = (household_id: string, case_ref: string, needs: string[]) => ({ household_id, case_ref, needs, shelter_code: 'A', distance_m: 100, nearest_distance_m: 100, held_for: [] });
+const short = (household_id: string, case_ref: string) => ({ household_id, case_ref, needs: ['dialysis_transfer'], reason_code: 'CAPACITY_EXHAUSTED:dialysis_transfer',
+  detail: 'Every open, hazard-clear dialysis transfer is committed to a higher-priority or scarcer case.' });
+
 test('a drill with a confirmed wave is drawn from its stored assignments, not from a fresh proposal', () => {
-  const ring = { coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]] };
-  const household = (id: string, case_ref: string, needs: string[]) => ({ id, case_ref, needs, lon: 0, lat: 0 });
-  const shelter = (id: string, code: string) => ({ id, code, name: `Site ${code}`, short_name: code, public_address: 'x, Town', status: 'open', lon: 0, lat: 0, slots: [{ kind: 'oxygen_bay' }] });
-  const stored = (household_id: string, shelter_id: string, status: string, more = {}) => ({
-    household_id, shelter_id, status, intake_token: `BM-${household_id.toUpperCase()}000`, distance_m: 7000, nearest_distance_m: 7000, diverted_from_shelter_id: null, held_for: [], ...more });
-  const snapshot = {
-    drill: { fixture_version: 'test' }, hazard: { id: 'z', label: 'Fire', buffer_meters: 1500, geometry: ring, buffer_geometry: ring },
-    shelters: [shelter('sa', 'A'), shelter('sb', 'B')],
-    households: [household('h1', 'H-01', ['oxygen_bay']), household('h2', 'H-02', ['oxygen_bay', 'ada_cot']), household('h3', 'H-03', ['general_cot']), household('h5', 'H-05', ['dialysis_transfer'])],
-    assignments: [
-      stored('h2', 'sa', 'checked_in'),
-      stored('h1', 'sb', 'dispatched', { distance_m: 5000, nearest_distance_m: 3000, diverted_from_shelter_id: 'sa', held_for: ['H-02'] }),
-      stored('h3', 'sa', 'released'),
-    ],
-  };
-  const rest = {
-    eligible_count: 2, placed_count: 1, upper_bound: 1, state_version: 4, already_placed_count: 2, excluded_shelters: [],
-    assignments: [{ household_id: 'h3', case_ref: 'H-03', needs: ['general_cot'], shelter_code: 'A', distance_m: 100, nearest_distance_m: 100, held_for: [] }],
-    unplaced: [{ case_ref: 'H-05', needs: ['dialysis_transfer'], reason_code: 'CAPACITY_EXHAUSTED:dialysis_transfer', detail: '' }],
-  };
+  const snapshot = drill([
+    stored('h2', 'sa', 'checked_in'),
+    stored('h1', 'sb', 'dispatched', { distance_m: 5000, nearest_distance_m: 3000, diverted_from_shelter_id: 'sa', held_for: ['H-02'] }),
+    stored('h3', 'sa', 'released'),
+  ]);
+  const rest = fresh([proposes('h3', 'H-03', ['dialysis_transfer'])], [short('h5', 'H-05')], { already_placed_count: 2 });
   const { plan } = sceneFromDrill(snapshot, rest);
   assert.equal(plan.confirmed, true);
   assert.deepEqual([plan.placed, plan.eligible, plan.upper], [2, 4, 3]);
   assert.deepEqual(plan.placements.map((p) => [p.ref, p.to, p.from, p.token, p.heldFor, p.nearestMeters]),
     [['H-01', 'B', 'A', 'BM-H1000', ['H-02'], 3000], ['H-02', 'A', null, 'BM-H2000', [], 7000]]);
-  assert.deepEqual(plan.unplaced.map((u) => [u.ref, u.code]), [['H-03', 'BAY_RELEASED'], ['H-05', 'CAPACITY_EXHAUSTED:dialysis_transfer']]);
   assert.equal(reasonText('BAY_RELEASED'), 'Bay released at the intake desk');
-  const released = plan.unplaced.find((u) => u.ref === 'H-03')!.detail;
-  assert.match(released, /back to the shelter’s capacity/);
-  assert.doesNotMatch(released, /again soon|new pass|re-dispatch|will be placed/i);
+  const released = plan.unplaced.find((u) => u.ref === 'H-03')!;
+  assert.equal(released.code, 'BAY_RELEASED');
+  assert.match(released.detail, /back to the shelter’s capacity/);
+  assert.doesNotMatch(released.detail, /again soon|new pass|re-dispatch|will be placed/i);
 
-  const before = sceneFromDrill({ ...snapshot, assignments: [] }, rest).plan;
+  const before = sceneFromDrill(drill([]), rest).plan;
   assert.deepEqual([before.confirmed, before.placed, before.placements.map((p) => p.token)], [false, 1, [null]]);
+});
+
+test('once a released bay is free, a household left out of the confirmed wave is not told every such bay is committed', () => {
+  const held = [stored('h2', 'sa', 'checked_in'), stored('h1', 'sb', 'dispatched')];
+  const untouched = sceneFromDrill(drill(held), fresh([], [short('h3', 'H-03'), short('h5', 'H-05')])).plan;
+  assert.deepEqual(untouched.unplaced.map((u) => [u.ref, u.code]),
+    [['H-03', 'CAPACITY_EXHAUSTED:dialysis_transfer'], ['H-05', 'CAPACITY_EXHAUSTED:dialysis_transfer']], 'with nothing released the shortage is real');
+
+  const freed = sceneFromDrill(drill([...held, stored('h3', 'sa', 'released')]), fresh([proposes('h3', 'H-03', ['dialysis_transfer'])], [short('h5', 'H-05')])).plan;
+  const left = freed.unplaced.find((u) => u.ref === 'H-05')!;
+  assert.equal(left.code, 'NOT_IN_WAVE');
+  assert.equal(reasonText(left.code), 'Not in the confirmed wave');
+  assert.match(left.detail, /was not placed when the wave was confirmed/);
+  for (const u of freed.unplaced) assert.doesNotMatch(`${reasonText(u.code)} ${u.detail}`, /committed|left in range/, u.ref);
+
+  const swapped = sceneFromDrill(drill([...held, stored('h3', 'sa', 'released')]), fresh([proposes('h5', 'H-05', ['dialysis_transfer'])], [short('h3', 'H-03')])).plan;
+  assert.deepEqual(swapped.unplaced.map((u) => [u.ref, u.code]), [['H-03', 'BAY_RELEASED'], ['H-05', 'NOT_IN_WAVE']],
+    'a released household keeps its released explanation whatever a fresh preview would do with it');
+  assert.match(swapped.unplaced[1].detail, /would now fit this household/);
+});
+
+test('releasing every bay leaves the wave confirmed, with nothing placed and nothing left to review', () => {
+  const snapshot = drill([stored('h1', 'sb', 'released'), stored('h2', 'sa', 'released')]);
+  const rest = fresh([proposes('h1', 'H-01', ['oxygen_bay']), proposes('h2', 'H-02', ['oxygen_bay', 'ada_cot'])], [short('h5', 'H-05')]);
+  const scene = sceneFromDrill(snapshot, rest);
+  assert.equal(scene.plan.confirmed, true);
+  assert.deepEqual([scene.plan.placed, scene.plan.placements.length, scene.plan.eligible], [0, 0, 3]);
+  assert.deepEqual(scene.plan.unplaced.map((u) => [u.ref, u.code]), [['H-01', 'BAY_RELEASED'], ['H-02', 'BAY_RELEASED'], ['H-05', 'NOT_IN_WAVE']]);
+  assert.equal(sites(scene).reduce((n, s) => n + s.used, 0), 0);
+  assert.equal(planWords(scene.plan).state, 'Confirmed · every bay released');
+});
+
+test('a plan knows the priority order it was built with only while it is a proposal', () => {
+  const rest = fresh([proposes('h3', 'H-03', ['dialysis_transfer'])], [], { priority_order: ['ada_cot', 'animal_bay', 'oxygen_bay', 'dialysis_transfer', 'general_cot'] });
+  assert.deepEqual(sceneFromDrill(drill([]), rest).plan.priority, ['ada_cot', 'animal_bay', 'oxygen_bay', 'dialysis_transfer', 'general_cot']);
+  assert.equal(sceneFromDrill(drill([stored('h1', 'sb', 'dispatched')]), rest).plan.priority, null, 'a stored wave has no priority field');
+  assert.equal(scene.plan.priority, null, 'the published replay does not record one');
 });
