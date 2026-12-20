@@ -116,11 +116,11 @@ pending.push(test('a cut-off scan matches no arrival: a scanned payload has to c
   }
 }));
 
-test('a shortage reads as a plain sentence and distances as kilometres', () => {
+pending.push(test('a shortage reads as a plain sentence and distances as kilometres', () => {
   assert.deepEqual(scene.plan.unplaced.map((u) => [u.reason, u.detail]),
     [['No dialysis transfer left in range', 'The plan uses every open, hazard-clear dialysis transfer.']]);
   assert.equal(km(7421), '7.4 km');
-});
+}));
 
 pending.push(test('a household with no usable site is never told it has only one site', () => {
   const closed: Plan = { ...scene.plan, unplaced: [{ ref: 'H-05', needs: ['dialysis_transfer'], code: 'SHELTER_CLOSED', reason: reasonText('SHELTER_CLOSED'), detail: '' }] };

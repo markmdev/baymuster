@@ -567,7 +567,7 @@ pending.push(test('closing any one shelter never words a shortage the bay sheet 
 }));
 
 for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844', PHONE, true]] as const) {
-  test(`Proof & cost and back return to the same confirmed live drill at ${name}, by the Back link and by the logo`, async () => {
+  pending.push(test(`Proof & cost and back return to the same confirmed live drill at ${name}, by the Back link and by the logo`, async () => {
     const page = await closure(viewport, touch);
     await confirm(page);
     const drill = page.url();
@@ -584,9 +584,9 @@ for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844
       assert.equal(await page.getByRole('button', { name: /Start live drill/ }).count(), 0, 'the public replay did not take the drill’s place');
     }
     await page.context().close();
-  });
+  }));
 
-  test(`a proposal built on a chosen priority comes back from Proof & cost with the same placements at ${name}, by the Back link, the logo and a reload`, async () => {
+  pending.push(test(`a proposal built on a chosen priority comes back from Proof & cost with the same placements at ${name}, by the Back link, the logo and a reload`, async () => {
     const page = await open(viewport, touch);
     await page.getByRole('button', { name: /Start live drill/ }).click();
     await page.getByRole('button', { name: /Review wave/ }).waitFor();
@@ -618,9 +618,9 @@ for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844
     await page.reload();
     await back('reloading');
     await page.context().close();
-  });
+  }));
 
-  test(`a created link stays inside the handoff panel at ${name}`, async () => {
+  pending.push(test(`a created link stays inside the handoff panel at ${name}`, async () => {
     const page = await closure(viewport, touch);
     await confirm(page);
     for (const label of ['Shelter A intake desk', 'H-02 boarding pass']) {
@@ -644,9 +644,9 @@ for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844
     assert.deepEqual(measured.clipped, [], 'nothing in a handoff row reaches past the panel');
     assert.deepEqual(measured.scrolling, [], 'no handoff row scrolls sideways');
     await page.context().close();
-  });
+  }));
 
-  test(`the first screen at ${name} says who BayMuster is for, links to its source, and leaves the proof header in plain words`, async () => {
+  pending.push(test(`the first screen at ${name} says who BayMuster is for, links to its source, and leaves the proof header in plain words`, async () => {
     const page = await open(viewport, touch);
     const who = page.getByText(/^For county emergency dispatchers: /);
     const start = page.getByRole('button', { name: /Start live drill/ });
@@ -670,10 +670,10 @@ for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844
     await start.waitFor();
     assert.equal(page.url(), `${origin}/`);
     await page.context().close();
-  });
+  }));
 }
 
-test('the header keeps its last link on screen at 390, 1101, 1152, 1241 and 1440 wide, on the drill and on the proof page', async () => {
+pending.push(test('the header keeps its last link on screen at 390, 1101, 1152, 1241 and 1440 wide, on the drill and on the proof page', async () => {
   const page = await open(DESKTOP);
   const pushed: string[] = [];
   for (const width of [390, 1101, 1152, 1241, 1440]) {
@@ -691,9 +691,9 @@ test('the header keeps its last link on screen at 390, 1101, 1152, 1241 and 1440
   }
   assert.deepEqual(pushed, []);
   await page.context().close();
-});
+}));
 
-test('on a phone no shelter marker or coordinate label is cut off or parked under a map control, in the replay and through a live drill', async () => {
+pending.push(test('on a phone no shelter marker or coordinate label is cut off or parked under a map control, in the replay and through a live drill', async () => {
   const page = await open(PHONE, true);
   const hidden = async () => {
     await page.evaluate(() => new Promise<void>((settled) => {
@@ -740,7 +740,7 @@ test('on a phone no shelter marker or coordinate label is cut off or parked unde
   await page.getByRole('button', { name: 'Edit' }).waitFor();
   assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'after editing');
   await page.context().close();
-});
+}));
 
 test('on a phone the replay opens with the tally and Start live drill on the first screen', async () => {
   const page = await open(PHONE, true);
