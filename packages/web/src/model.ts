@@ -101,7 +101,7 @@ function planFrom(plan: any, codeOf: (id: string | null) => string | null): Draf
 const SHORT = 'CAPACITY_EXHAUSTED';
 
 // WHY: the planner's code names one kind even when a household needs several, so the wording is read off the same free counts the bay sheet prints.
-function shortage(needs: Kind[], siteList: SiteState[]): { reason: string; detail: string } {
+function shortage(needs: Kind[], siteList: SiteState[], confirmed: boolean): { reason: string; detail: string } {
   const free = freeBays(siteList);
   const wanted = KIND_ORDER.filter((kind) => needs.includes(kind));
   const bundle = wanted.map((kind) => KINDS[kind].name).join(' + ');
@@ -111,7 +111,7 @@ function shortage(needs: Kind[], siteList: SiteState[]): { reason: string; detai
   const left = wanted.filter((kind) => !gone.includes(kind)).map((kind) => `a free ${KINDS[kind].name}`).join(' and ');
   return {
     reason: `No ${names.join(' or ')} left in range`,
-    detail: `Every open, hazard-clear ${names.join(' and ')} is committed to a higher-priority or scarcer case.`
+    detail: `${confirmed ? 'The confirmed wave' : 'The plan'} uses every open, hazard-clear ${names.join(' and ')}.`
       + (left ? ` ${left[0].toUpperCase()}${left.slice(1)} remain${gone.length + 1 === wanted.length ? 's' : ''}, but this household needs ${bundle} together at one site.` : ''),
   };
 }
@@ -119,7 +119,7 @@ function shortage(needs: Kind[], siteList: SiteState[]): { reason: string; detai
 function sceneOf(base: Omit<Scene, 'plan'>, draft: Draft): Scene {
   const siteList = sites({ shelters: base.shelters, plan: draft });
   return { ...base, plan: { ...draft, unplaced: draft.unplaced.map((u): Unplaced => (
-    u.code.startsWith(SHORT) ? { ...u, ...shortage(u.needs, siteList) } : { ...u, reason: reasonText(u.code) })) } };
+    u.code.startsWith(SHORT) ? { ...u, ...shortage(u.needs, siteList, draft.confirmed) } : { ...u, reason: reasonText(u.code) })) } };
 }
 
 export function sceneFromReplay(replay: any): Scene {
@@ -289,6 +289,16 @@ export const PRIORITY_ORDERS: { id: string; label: string; order: Kind[] }[] = [
   { id: 'oxygen', label: 'O2 > Dialysis > ADA', order: ['oxygen_bay', 'dialysis_transfer', 'ada_cot', 'animal_bay', 'general_cot'] },
   { id: 'access', label: 'ADA > Service animal > O2', order: ['ada_cot', 'animal_bay', 'oxygen_bay', 'dialysis_transfer', 'general_cot'] },
 ];
+
+export type DrillLink = { drill: string; priority: string };
+
+export function readDrillLink(hash: string): DrillLink | null {
+  const params = new URLSearchParams(hash.slice(1));
+  const drill = params.get('drill');
+  return drill ? { drill, priority: PRIORITY_ORDERS.find((p) => p.id === params.get('priority'))?.id ?? PRIORITY_ORDERS[0].id } : null;
+}
+
+export const drillLink = ({ drill, priority }: DrillLink) => `#drill=${encodeURIComponent(drill)}${priority === PRIORITY_ORDERS[0].id ? '' : `&priority=${priority}`}`;
 
 const QR_PREFIX = 'BAYMUSTER:';
 

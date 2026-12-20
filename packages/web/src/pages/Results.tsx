@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import proof from '../data/proof.json';
+import { drillLink, readDrillLink } from '../model.ts';
 import { Band, Icon, SourceLink, ThemeButton, useTheme } from '../ui.tsx';
 
 const PERSONAS: Record<string, string> = {
@@ -44,8 +45,8 @@ export function Results() {
   const [theme, toggleTheme] = useTheme();
   const p = proof;
   const personas = [...new Set(p.rls_matrix.rows.map((r) => r.persona))];
-  const drill = typeof location === 'undefined' ? null : new URLSearchParams(location.hash.slice(1)).get('drill');
-  const back = drill ? `/#drill=${encodeURIComponent(drill)}` : '/';
+  const link = typeof location === 'undefined' ? null : readDrillLink(location.hash);
+  const back = link ? `/${drillLink(link)}` : '/';
   return (
     <div className="app">
       <Band mode="Proof & cost" detail={`${p.platform.migrations.length} migrations · live on Amplify Gen 3`} home={back}>

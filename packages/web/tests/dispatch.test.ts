@@ -342,7 +342,7 @@ pending.push(test('an open dispatch page rechecks the wave before it issues a pa
       where s.drill_id = $1 and r.kind = 'dialysis_transfer' and s.code = $2
         and not exists (select 1 from public.resource_reservations rr where rr.resource_slot_id = r.id and rr.released_at is null)`, [drillId, dialysis.code]);
   assert.equal(free.n, 1, 'a dialysis transfer really is free again');
-  assert.doesNotMatch((await page.locator('main').innerText()).replace(/\s+/g, ' '), /is committed to|left in range/, 'nothing claims the free transfer is committed');
+  assert.doesNotMatch((await page.locator('main').innerText()).replace(/\s+/g, ' '), /is committed to|uses every|left in range/, 'nothing claims the free transfer is used up');
 
   await release(desk, cot.token);
   await desk.close();
@@ -547,7 +547,7 @@ pending.push(test('closing any one shelter never words a shortage the bay sheet 
     const whys = await page.locator('.rc').evaluateAll((items) => items.map((item) => ({ ref: item.querySelector('b')!.textContent!, detail: item.querySelector('p')!.textContent! })));
     assert.ok(rows.length > 0 && rows.length === whys.length);
     for (const { ref, text } of [...rows.map((r) => ({ ref: r.ref, text: r.reason })), ...whys.map((w) => ({ ref: w.ref, text: w.detail }))]) {
-      const claim = /No (.+?) left in range|Every open, hazard-clear (.+?) is committed/.exec(text);
+      const claim = /No (.+?) left in range|uses every open, hazard-clear (.+?)\./.exec(text);
       for (const bay of BAYS.filter((b) => (claim?.[1] ?? claim?.[2] ?? '').toLowerCase().includes(b))) {
         assert.equal(free[bay], 0, `${name} closed: ${ref} reads “${text}” while the sheet shows ${free[bay]} ${bay} free`);
       }
@@ -556,7 +556,7 @@ pending.push(test('closing any one shelter never words a shortage the bay sheet 
       assert.deepEqual([free['powered o2 bay'], free['ada cot']], [0, 1]);
       assert.equal(rows.find((r) => r.ref === 'H-02')!.reason, 'No powered O2 bay left in range');
       assert.equal(whys.find((w) => w.ref === 'H-02')!.detail,
-        'Every open, hazard-clear powered O2 bay is committed to a higher-priority or scarcer case. A free ADA cot remains, but this household needs powered O2 bay + ADA cot together at one site.');
+        'The plan uses every open, hazard-clear powered O2 bay. A free ADA cot remains, but this household needs powered O2 bay + ADA cot together at one site.');
       await fold(page, /newly unplaced/).click();
       assert.match((await page.locator('.diff').innerText()).replace(/\s+/g, ' '), /H-02 unplaced · No powered O2 bay left in range/);
     }
@@ -583,6 +583,40 @@ for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844
       assert.match(await page.locator('header.band').innerText(), /Live drill/i);
       assert.equal(await page.getByRole('button', { name: /Start live drill/ }).count(), 0, 'the public replay did not take the drill’s place');
     }
+    await page.context().close();
+  });
+
+  test(`a proposal built on a chosen priority comes back from Proof & cost with the same placements at ${name}, by the Back link, the logo and a reload`, async () => {
+    const page = await open(viewport, touch);
+    await page.getByRole('button', { name: /Start live drill/ }).click();
+    await page.getByRole('button', { name: /Review wave/ }).waitFor();
+    await page.getByRole('button', { name: 'Close Finley Community Center' }).click();
+    await page.getByRole('heading', { name: 'Closed Finley Community Center' }).waitFor();
+    const placements = (): Promise<Record<string, string>> => page.locator('details.noprint .grp').evaluateAll((groups) => Object.fromEntries(
+      groups.flatMap((group) => [...group.querySelectorAll('.ln .ref')].map((ref) => [ref.textContent!, group.querySelector('h4 .sq')!.textContent!]))));
+    const chosenOrder = () => page.locator('.prio .chip.cur').evaluateAll((chips) => chips.map((chip) => chip.textContent));
+    const byDefault = await placements();
+    assert.equal(Object.keys(byDefault).length, 18);
+    await fold(page, /Priority order/).click();
+    await page.getByRole('button', { name: /^ADA > Service animal/ }).click();
+    await page.getByRole('heading', { name: /^Priority ADA/ }).waitFor();
+    const chosen = await placements();
+    assert.notDeepEqual(chosen, byDefault, 'ADA first hands the scarce bays to different households');
+    const drill = page.url();
+    const back = async (step: string) => {
+      await page.getByRole('button', { name: /Review wave/ }).waitFor();
+      assert.equal(page.url(), drill, step);
+      assert.deepEqual(await placements(), chosen, `${step}: every household keeps the site the dispatcher was looking at`);
+      assert.deepEqual(await chosenOrder(), ['ADA > Service animal > O2'], `${step}: the chosen order is still the selected one`);
+    };
+    for (const way of [/^Back/, 'BayMuster']) {
+      await page.getByRole('link', { name: /^Proof/ }).click();
+      await page.getByRole('heading', { name: 'What we checked, and how' }).waitFor();
+      await page.getByRole('link', { name: way }).click();
+      await back(`returning by ${way}`);
+    }
+    await page.reload();
+    await back('reloading');
     await page.context().close();
   });
 
@@ -639,9 +673,48 @@ for (const [name, viewport, touch] of [['1440×900', DESKTOP, false], ['390×844
   });
 }
 
+test('the header keeps its last link on screen at 390, 1101, 1152, 1241 and 1440 wide, on the drill and on the proof page', async () => {
+  const page = await open(DESKTOP);
+  const pushed: string[] = [];
+  for (const width of [390, 1101, 1152, 1241, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ['/', '/results']) {
+      await page.goto(origin + path);
+      await page.evaluate(() => document.fonts.ready);
+      const last = page.locator('header.band a.lnk').filter({ visible: true }).last();
+      const box = (await last.boundingBox())!;
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (box.x < 0 || box.x + box.width > width || wide !== 0) {
+        pushed.push(`${(await last.innerText()).trim()} on ${path} at ${width}: spans ${Math.round(box.x)} to ${Math.round(box.x + box.width)}, page ${wide} px too wide`);
+      }
+    }
+  }
+  assert.deepEqual(pushed, []);
+  await page.context().close();
+});
+
 test('on a phone no shelter marker or coordinate label is cut off or parked under a map control, in the replay and through a live drill', async () => {
   const page = await open(PHONE, true);
-  const hidden = () => page.evaluate(() => {
+  const hidden = async () => {
+    await page.evaluate(() => new Promise<void>((settled) => {
+      const read = () => JSON.stringify([...document.querySelectorAll('.map .sh, .maptools, .mapdock summary')].map((el) => {
+        const box = el.getBoundingClientRect();
+        return [box.x, box.y, box.width, box.height];
+      }));
+      let last = read();
+      let same = 0;
+      const frame = () => {
+        const now = read();
+        same = now === last ? same + 1 : 0;
+        last = now;
+        if (same < 3) requestAnimationFrame(frame);
+        else settled();
+      };
+      requestAnimationFrame(frame);
+    }));
+    return measure();
+  };
+  const measure = () => page.evaluate(() => {
     const frame = document.querySelector('.mapwrap')!.getBoundingClientRect();
     const controls = [...document.querySelectorAll('.maptools, .mapdock summary')].map((el) => el.getBoundingClientRect());
     const marks = [
@@ -660,6 +733,12 @@ test('on a phone no shelter marker or coordinate label is cut off or parked unde
   await page.getByRole('button', { name: 'Wind shift south' }).click();
   await page.getByRole('heading', { name: 'Perimeter: Wind shift south' }).waitFor();
   assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'after the wind shift');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByText('Drag a point, the hatch to move it, or the square to resize.').waitFor();
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'while editing, with the instruction row under the tools');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Edit' }).waitFor();
+  assert.deepEqual(await hidden(), { shelters: 6, bad: [] }, 'after editing');
   await page.context().close();
 });
 

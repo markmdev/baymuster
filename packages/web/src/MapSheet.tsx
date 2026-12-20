@@ -22,6 +22,7 @@ const TOWN_LABEL: Record<string, [number, number, 'start' | 'middle' | 'end']> =
 };
 const SITE_LABEL: Record<string, [number, number, 1 | -1]> = { A: [-18, 30, -1], B: [20, -4, 1], C: [-18, -6, -1], D: [20, -4, 1], E: [-18, -4, -1] };
 const PHONE_WIDTH = 620;
+const EDGE_MARK = 27;
 const TILES = 'https://tiles.openfreemap.org/planet';
 
 const PAPER = { land: '#EAE9E1', county: '#FBFAF6', water: '#DCE5EA', road: '#D3C8B2', minor: '#E3DCCB', outline: '#8E8B7E' };
@@ -65,7 +66,7 @@ type Props = {
   hot: string | null;
   theme: Theme;
   intro: boolean;
-  toolsShown: boolean;
+  toolsBottom: number;
   editing: boolean;
   resetKey: number;
   onRing?: (ring: LonLat[]) => void;
@@ -76,7 +77,7 @@ type Props = {
 type Draft = { base: LonLat[]; resetKey: number; ring: LonLat[] };
 type Drag = { kind: 'vertex' | 'move' | 'scale'; index: number; from: LonLat; ring: LonLat[]; centre: Point; reach: number };
 
-export function MapSheet({ scene, filter, hot, theme, intro, toolsShown, editing, resetKey, onRing, onBase, staticSize }: Props) {
+export function MapSheet({ scene, filter, hot, theme, intro, toolsBottom, editing, resetKey, onRing, onBase, staticSize }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [wrapRef, size] = useElementSize<HTMLDivElement>(staticSize);
   const [draftState, setDraftState] = useState<Draft | null>(null);
@@ -86,7 +87,7 @@ export function MapSheet({ scene, filter, hot, theme, intro, toolsShown, editing
   const draftRef = useRef<Draft | null>(null);
 
   const phone = (size?.width ?? 1000) < PHONE_WIDTH;
-  const pad: Pad = phone ? { t: toolsShown ? 62 : 26, r: 14, b: 30, l: 14 } : { t: 58, r: 170, b: 44, l: 60 };
+  const pad: Pad = phone ? { t: toolsBottom ? 62 : 26, r: 14, b: 30, l: 14 } : { t: 58, r: 170, b: 44, l: 60 };
   const hazardKey = scene.hazard.buffer.length + ':' + scene.hazard.buffer[0].join();
   const bounds: Bounds = useMemo(() => (phone ? focusBounds(scene) : COUNTY_VIEW), [phone, hazardKey]);
   const style = useMemo(() => glStyle(theme), [theme]);
@@ -105,7 +106,7 @@ export function MapSheet({ scene, filter, hot, theme, intro, toolsShown, editing
         pxPerKm: Math.abs(gl.project([bounds[0] + 0.1, bounds[1]]).x - gl.project([bounds[0], bounds[1]]).x) / (11.119 * Math.cos((bounds[1] * Math.PI) / 180)),
       }
     : fitProjection(bounds, width, height, pad);
-  const inset: Pad = phone ? { t: toolsShown ? 80 : 26, r: 26, b: 46, l: 26 } : { t: 70, r: 26, b: 62, l: 26 };
+  const inset: Pad = phone ? { t: toolsBottom ? toolsBottom + EDGE_MARK : 26, r: 26, b: 46, l: 26 } : { t: 70, r: 26, b: 62, l: 26 };
   const liveRing = draft ?? tween;
   const m = mapModel(scene, projection, width, height, inset, filter, liveRing ?? undefined);
   const first = introKey === planKey;

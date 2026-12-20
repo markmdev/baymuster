@@ -31,7 +31,7 @@ async function planned(closed: string[], preset = 'initial'): Promise<Scene> {
 }
 
 function claimedGone(text: string): Kind[] {
-  const claims = [...text.matchAll(/No ([^.]+?) left in range|Every open, hazard-clear ([^.]+?) is committed/g)].map((m) => m[1] ?? m[2]);
+  const claims = [...text.matchAll(/No ([^.]+?) left in range|uses every open, hazard-clear ([^.]+?)\./g)].map((m) => m[1] ?? m[2]);
   return KIND_ORDER.filter((kind) => claims.some((claim) => claim.includes(KINDS[kind].name)));
 }
 
@@ -44,7 +44,7 @@ pending.push(test('closing Finley leaves H-02 short of oxygen power, and says so
   const stranded = scene.plan.unplaced.find((u) => u.ref === 'H-02')!;
   assert.deepEqual(stranded.needs, ['oxygen_bay', 'ada_cot']);
   assert.equal(stranded.reason, 'No powered O2 bay left in range');
-  assert.match(stranded.detail, /^Every open, hazard-clear powered O2 bay is committed .* A free ADA cot remains, but this household needs powered O2 bay \+ ADA cot together at one site\.$/);
+  assert.equal(stranded.detail, 'The plan uses every open, hazard-clear powered O2 bay. A free ADA cot remains, but this household needs powered O2 bay + ADA cot together at one site.');
 }));
 
 pending.push(test('whatever closes or burns, no household is told a bay has run out while the sheet shows one free', async () => {
@@ -58,6 +58,7 @@ pending.push(test('whatever closes or burns, no household is told a bay has run 
       shortages += gone.length;
       for (const kind of gone) assert.equal(free[kind], 0, `${u.ref} with ${closed.join('+') || 'nothing'} closed, ${preset}: “${u.reason}” while ${free[kind]} ${KINDS[kind].name} free`);
       assert.doesNotMatch(`${u.reason} ${u.detail}`, /CAPACITY_EXHAUSTED|[a-z]_[a-z]/, 'no raw code or kind reaches the sheet');
+      assert.doesNotMatch(`${u.reason} ${u.detail}`, /higher-priority|scarcer/, 'no shortage claims who outranked whom: distance alone can break the tie');
     }
   }
   assert.ok(shortages > 40, `the walk met ${shortages} shortage claims`);

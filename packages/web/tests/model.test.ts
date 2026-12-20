@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { closeRing, COUNTY_VIEW, fitProjection, focusBounds, graticule, mapModel, ringAreaKm2, scaleRing } from '../src/geo.ts';
 import {
-  diffPlans, findToken, FILTERS, freeBays, km, matchesFilter, planWords, qrPayload, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites, tokenParts, whatToBring, type Plan,
+  diffPlans, drillLink, findToken, FILTERS, freeBays, km, matchesFilter, planWords, PRIORITY_ORDERS, qrPayload, readDrillLink, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites, tokenParts, whatToBring, type Plan,
 } from '../src/model.ts';
 
 const replay = JSON.parse(readFileSync(new URL('../src/data/replay.json', import.meta.url), 'utf8'));
@@ -118,7 +118,7 @@ pending.push(test('a cut-off scan matches no arrival: a scanned payload has to c
 
 test('a shortage reads as a plain sentence and distances as kilometres', () => {
   assert.deepEqual(scene.plan.unplaced.map((u) => [u.reason, u.detail]),
-    [['No dialysis transfer left in range', 'Every open, hazard-clear dialysis transfer is committed to a higher-priority or scarcer case.']]);
+    [['No dialysis transfer left in range', 'The plan uses every open, hazard-clear dialysis transfer.']]);
   assert.equal(km(7421), '7.4 km');
 });
 
@@ -213,12 +213,13 @@ pending.push(test('once a released bay is free, a household left out of the conf
   const untouched = sceneFromDrill(drill(held), fresh([], [short('h3', 'H-03'), short('h5', 'H-05')])).plan;
   assert.deepEqual(untouched.unplaced.map((u) => [u.ref, u.code]),
     [['H-03', 'CAPACITY_EXHAUSTED:dialysis_transfer'], ['H-05', 'CAPACITY_EXHAUSTED:dialysis_transfer']], 'with nothing released the shortage is real');
+  assert.equal(untouched.unplaced[0].detail, 'The confirmed wave uses every open, hazard-clear dialysis transfer.');
 
   const freed = sceneFromDrill(drill([...held, stored('h3', 'sa', 'released')]), fresh([proposes('h3', 'H-03', ['dialysis_transfer'])], [short('h5', 'H-05')])).plan;
   const left = freed.unplaced.find((u) => u.ref === 'H-05')!;
   assert.deepEqual([left.code, left.reason], ['NOT_IN_WAVE', 'Not in the confirmed wave']);
   assert.match(left.detail, /was not placed when the wave was confirmed/);
-  for (const u of freed.unplaced) assert.doesNotMatch(`${u.reason} ${u.detail}`, /committed|left in range/, u.ref);
+  for (const u of freed.unplaced) assert.doesNotMatch(`${u.reason} ${u.detail}`, /committed|uses every|left in range/, u.ref);
 
   const swapped = sceneFromDrill(drill([...held, stored('h3', 'sa', 'released')]), fresh([proposes('h5', 'H-05', ['dialysis_transfer'])], [short('h3', 'H-03')])).plan;
   assert.deepEqual(swapped.unplaced.map((u) => [u.ref, u.code]), [['H-03', 'BAY_RELEASED'], ['H-05', 'NOT_IN_WAVE']],
@@ -254,8 +255,8 @@ pending.push(test('a household that needs two bays together is told which one ra
   assert.deepEqual([free.oxygen_bay, free.ada_cot], [0, 1], 'Site B still has its ADA cot');
   const [stranded] = scene.plan.unplaced;
   assert.equal(stranded.reason, 'No powered O2 bay left in range');
-  assert.equal(stranded.detail, 'Every open, hazard-clear powered O2 bay is committed to a higher-priority or scarcer case. A free ADA cot remains, but this household needs powered O2 bay + ADA cot together at one site.');
-  assert.doesNotMatch(`${stranded.reason} ${stranded.detail}`, /No ADA cot|ADA cot is committed/);
+  assert.equal(stranded.detail, 'The plan uses every open, hazard-clear powered O2 bay. A free ADA cot remains, but this household needs powered O2 bay + ADA cot together at one site.');
+  assert.doesNotMatch(`${stranded.reason} ${stranded.detail}`, /No ADA cot|every open, hazard-clear ADA cot|higher-priority|scarcer/);
 }));
 
 pending.push(test('when every bay it needs is free somewhere but never at one site, the household is told exactly that', () => {
@@ -273,7 +274,17 @@ pending.push(test('when both bays it needs are gone, both are named', () => {
   const taken = [proposes('h1', 'H-01', ['oxygen_bay']), proposes('h8', 'H-08', ['ada_cot'])];
   const [stranded] = sceneFromDrill(twoSites(['general_cot']), fresh(taken, [both('CAPACITY_EXHAUSTED:ada_cot')])).plan.unplaced;
   assert.equal(stranded.reason, 'No powered O2 bay or ADA cot left in range');
-  assert.equal(stranded.detail, 'Every open, hazard-clear powered O2 bay and ADA cot is committed to a higher-priority or scarcer case.');
+  assert.equal(stranded.detail, 'The plan uses every open, hazard-clear powered O2 bay and ADA cot.');
+}));
+
+pending.push(test('a drill link carries a chosen priority, leaves the default out, and falls back to the default for one it does not know', () => {
+  const [first, second] = PRIORITY_ORDERS;
+  assert.equal(drillLink({ drill: 'd-1', priority: first.id }), '#drill=d-1');
+  assert.equal(drillLink({ drill: 'd-1', priority: second.id }), `#drill=d-1&priority=${second.id}`);
+  for (const order of PRIORITY_ORDERS) assert.deepEqual(readDrillLink(drillLink({ drill: 'd-1', priority: order.id })), { drill: 'd-1', priority: order.id });
+  assert.deepEqual(readDrillLink('#drill=d-1&priority=nonsense'), { drill: 'd-1', priority: first.id });
+  assert.equal(readDrillLink('#priority=access'), null);
+  assert.equal(readDrillLink(''), null);
 }));
 
 pending.push(test('the packing list names a service animal only for a household that has one', () => {

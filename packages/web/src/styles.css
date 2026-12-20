@@ -133,6 +133,7 @@ code { font: 500 11.5px/1.3 var(--mono); letter-spacing: -.01em; }
 .brand { display: flex; align-items: center; gap: 9px; font: 700 21px/1 var(--sans); font-stretch: 88%; letter-spacing: -.01em; text-decoration: none; }
 .brand svg { display: block; }
 .band-t { font: 500 13px/1 var(--sans); font-stretch: 86%; letter-spacing: .08em; text-transform: uppercase; color: var(--band-soft); padding-left: 18px; border-left: 1px solid #3A3B40; white-space: nowrap; }
+@media (max-width: 1240px) { .band-t { display: none; } }
 .mode { font: 600 11px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 6px 9px; border: 1px solid var(--band-rule); border-radius: 3px; color: #D9DADF; white-space: nowrap; }
 .mode.live { background: #D9411E; border-color: #D9411E; color: #fff; }
 .band .grow { flex: 1; }

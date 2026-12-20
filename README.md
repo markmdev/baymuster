@@ -12,7 +12,7 @@ The app was built by a coding agent working from the official AWS `aws-amplify` 
 |---|---|
 | Install | `aws agent-toolkit add-skill --skill-name aws-amplify --agent claude-code --region us-east-1 --no-sign-request` |
 | Installed version | `v3` (`.aws-skill-metadata`), `SKILL.md` SHA-256 `14ff3d0279a0b3cd783ef6f13881cd97fbfe05a9ff7fe2bf0679a6974cfff551`, 98 reference files |
-| Local build | `npm test`: 42 backend tests, the production build, 65 site tests, on PostgreSQL 17.6 with PostGIS 3.5.3 |
+| Local build | `npm test`: 42 backend tests, the production build, 69 site tests, on PostgreSQL 17.6 with PostGIS 3.5.3 |
 | Hosted deploy | **Live on Amplify Gen 3 Basic (`$0/mo`):** [`https://preview-c4zn--baymuster.amplify.app`](https://preview-c4zn--baymuster.amplify.app) · initial deploy `qbb64q0qqm` (`preview`, `us-east-1`): 11 migrations applied in 33s on PostgreSQL 17.9 + PostGIS 3.5.6 + `btree_gist` 1.7, `aws amplifygen3 db lint` returned 0 rows, `logs-config` `null` (0% CloudWatch/S3 log delivery), hosted DB `18.49 MB` (`1.8%` of 1 GB-month cap), browser 10-preview benchmark median `374 ms` / slowest `604 ms`, isolated Shelter A intake handoff verified (`6` tokens, `0` private fields). |
 
 What the skill changed in this repository:

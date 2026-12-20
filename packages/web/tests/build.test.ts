@@ -50,7 +50,7 @@ test('the replay markup keeps the tally and the decisions outside every disclosu
   for (const phrase of ['19', 'Proposed · nothing reserved', 'of 20 placed', '1 needs a decision', 'H-05', 'No dialysis transfer left in range', 'Scarcity diversions', 'Free after plan', 'For county emergency dispatchers', 'Source on GitHub', 'Start live drill']) {
     assert.ok(first.includes(phrase), `${phrase} is outside every disclosure`);
   }
-  for (const phrase of ['Every open, hazard-clear dialysis transfer', 'Fire perimeter, uncontrolled edge', 'Nearest-first would place', 'nearest was']) {
+  for (const phrase of ['The plan uses every open, hazard-clear dialysis transfer', 'Fire perimeter, uncontrolled edge', 'Nearest-first would place', 'nearest was']) {
     assert.ok(html.includes(phrase) && !first.includes(phrase), `${phrase} sits behind a disclosure`);
   }
 });

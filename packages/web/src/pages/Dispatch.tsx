@@ -7,10 +7,11 @@ import { closeRing } from '../geo.ts';
 import { BayMatrix, Muster, Target } from '../instruments.tsx';
 import { MapSheet } from '../MapSheet.tsx';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
+import { useBottomEdge } from '../shared-hooks/useBottomEdge.ts';
 import { useOnReturn } from '../shared-hooks/useOnReturn.ts';
 import { useWindowEvent } from '../shared-hooks/useWindowEvent.ts';
 import {
-  FILTERS, KINDS, PRIORITY_ORDERS, bayCount, diffPlans, km, matchesFilter, planWords, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites,
+  FILTERS, KINDS, PRIORITY_ORDERS, bayCount, diffPlans, drillLink, km, matchesFilter, planWords, readDrillLink, reasonText, scarcity, sceneFromDrill, sceneFromReplay, sites,
   type Filter, type Kind, type LonLat, type PlanDiff, type PlanWords, type Scene, type SiteState,
 } from '../model.ts';
 import { Badges, Band, Fold, Icon, O2, Popover, SourceLink, Square, ThemeButton, Token, useTheme } from '../ui.tsx';
@@ -52,6 +53,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const [hot, setHot] = useState<string | null>(null);
   const client = useMemo(() => (backendReady && typeof window !== 'undefined' ? persona('dispatch') : null), []);
   const rechecking = useRef(false);
+  const [toolsRef, toolsBottom] = useBottomEdge<HTMLDivElement>();
 
   const scene = live?.scene ?? replayScene;
   const plan = scene.plan;
@@ -91,7 +93,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const start = () => run('Starting your drill', async () => {
     const started = await startLiveDrill(client!);
     const next = await load(started.drill_id, PRIORITY_ORDERS[0].id);
-    history.replaceState(null, '', `#drill=${next.drillId}`);
+    history.replaceState(null, '', drillLink({ drill: next.drillId, priority: PRIORITY_ORDERS[0].id }));
     setPriority(PRIORITY_ORDERS[0].id);
     setDiff(null);
     setFilter(null);
@@ -133,6 +135,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   const choosePriority = (id: string) => {
     const chosen = PRIORITY_ORDERS.find((p) => p.id === id)!;
     setPriority(id);
+    history.replaceState(null, '', drillLink({ drill: live!.drillId, priority: id }));
     return replan(`Priority ${chosen.label}`, async () => ({ ok: true }), id);
   };
 
@@ -188,6 +191,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
     const next = await load(current.drillId);
     setLive(next);
     if (wave.ok || next.scene.plan.confirmed) {
+      history.replaceState(null, '', drillLink({ drill: current.drillId, priority: PRIORITY_ORDERS[0].id }));
       setEditing(false);
       setDiff(null);
       if (!wave.ok) setNotice('This drill was already confirmed in another window. This attempt changed nothing: the confirmed wave is below.');
@@ -198,15 +202,19 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
   });
 
   useOnOpen(() => {
-    const drillId = new URLSearchParams(location.hash.slice(1)).get('drill');
-    if (!drillId || !client) return;
+    const link = readDrillLink(location.hash);
+    if (!link || !client) return;
     void run('Opening your drill', async () => {
       if (!(await isSignedIn(client))) {
         history.replaceState(null, '', location.pathname);
         return;
       }
       try {
-        const next = await load(drillId);
+        const next = await load(link.drill, link.priority);
+        // WHY: a stored wave records no priority, so only a proposal keeps the one it was opened with.
+        const kept = next.scene.plan.confirmed ? PRIORITY_ORDERS[0].id : link.priority;
+        history.replaceState(null, '', drillLink({ drill: next.drillId, priority: kept }));
+        setPriority(kept);
         setLive(next);
       } catch (e) {
         if (e instanceof BackendError && e.code === 'DRILL_GONE') history.replaceState(null, '', location.pathname);
@@ -233,7 +241,7 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
       <Band mode={live ? 'Live drill' : 'Drill replay'} detail={live ? 'yours only' : scene.fixture} live={Boolean(live)}>
         <SourceLink className="lnk far" />
         <ThemeButton theme={theme} toggle={toggleTheme} />
-        <a className="lnk" href={live ? `/results#drill=${live.drillId}` : '/results'}>Proof<span className="far"> &amp; cost</span></a>
+        <a className="lnk" href={live ? `/results${drillLink({ drill: live.drillId, priority: confirmed ? PRIORITY_ORDERS[0].id : priority })}` : '/results'}>Proof<span className="far"> &amp; cost</span></a>
       </Band>
       <main className="sheet">
         <aside className="side">
@@ -246,10 +254,10 @@ export function Dispatch({ staticSize }: { staticSize?: { width: number; height:
         </aside>
 
         <section className="mapwrap" aria-label="Drill map">
-          <MapSheet scene={scene} filter={filter} hot={hot} theme={theme} intro={!staticSize} toolsShown={Boolean(live) && !confirmed} editing={editing && !locked}
+          <MapSheet scene={scene} filter={filter} hot={hot} theme={theme} intro={!staticSize} toolsBottom={toolsBottom} editing={editing && !locked}
             resetKey={resetKey} onRing={(ring) => void movePerimeter(ring, 'Custom perimeter', 'Perimeter: redrawn by hand')} onBase={setTilesLive} staticSize={staticSize} />
           {live && !confirmed && (
-            <div className="maptools">
+            <div className="maptools" ref={toolsRef}>
               <span className="cap">Perimeter</span>
               {presets.map((p) => (
                 <button key={p.key} className={`chip${p === currentPreset ? ' cur' : ''}`} disabled={locked || p === currentPreset}
