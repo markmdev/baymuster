@@ -1,4 +1,4 @@
-import { KINDS, scarcity, sites, type Filter, type Kind, type LonLat, type Scene, type SiteState } from './model.ts';
+import { KINDS, planWords, scarcity, sites, type Filter, type Kind, type LonLat, type Scene, type SiteState } from './model.ts';
 import { matchesFilter } from './model.ts';
 
 export type Point = [number, number];
@@ -137,7 +137,7 @@ export function mapModel(scene: Scene, projection: Projection, width: number, he
   const north: Callout[] = [], east: Callout[] = [];
   for (const h of homes.filter((x) => x.state === 'unplaced')) {
     const code = unplaced.get(h.ref)!.code;
-    const note = code === 'SHELTER_IN_HAZARD_BUFFER' ? 'only site now in the buffer' : code === 'SHELTER_CLOSED' ? 'only site is closed' : 'needs a decision';
+    const note = code === 'SHELTER_IN_HAZARD_BUFFER' ? 'no site outside the buffer' : code === 'SHELTER_CLOSED' ? 'no open site outside the buffer' : planWords(scene.plan).unplaced.toLowerCase();
     (h.x > box.l + (box.r - box.l) * 0.62 ? east : north).push({ x: h.x, y: h.y, r: 11, alarm: true, fire: false, title: `${h.ref} · ${needsText(h.needs)}`, note });
   }
   for (const holder of scarce?.holders ?? []) {

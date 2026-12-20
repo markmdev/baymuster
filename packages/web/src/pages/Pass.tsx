@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { backendReady, persona } from '../backend.ts';
 import { BackendError, acceptHandoff, failureText, rpc } from '../calls.ts';
-import { KINDS, km, type Kind } from '../model.ts';
+import { KINDS, km, qrPayload, type Kind } from '../model.ts';
 import { useOnOpen } from '../shared-hooks/useOnOpen.ts';
 import { useWhileVisible } from '../shared-hooks/useWhileVisible.ts';
 import { Badge, Badges, Band, Icon, O2, Token } from '../ui.tsx';
@@ -81,6 +81,7 @@ export function Pass() {
   const released = p?.status === 'released';
   const closed = p ? p.shelter_status !== 'open' : false;
   const expired = p ? !inside && !released && Date.parse(p.token_expires_at) <= Date.now() : false;
+  const spent = released || expired;
   return (
     <div className="app">
       <Band mode="Boarding pass" />
@@ -89,50 +90,49 @@ export function Pass() {
         <article className="pass">
           <div className="ph"><span className="cap">BayMuster boarding pass</span><span className="cap">Drill</span></div>
           {p ? <>
-            <p className="cap k">Your shelter</p>
+            <p className="cap k">{released ? 'Bay released at' : 'Your shelter'}</p>
             <h1>{p.shelter.name}</h1>
             <p className="addr">{p.shelter.public_address}</p>
             <div className="facts">
               <div><b>{km(p.distance_m)}</b><span>straight line</span></div>
               {closed
-                ? <div className="warnf"><b>This shelter has closed</b><span>Do not travel there. Wait for a new pass.</span></div>
+                ? <div className="warnf"><b>This shelter has closed</b><span>Do not travel there. Dispatch has not assigned another site.</span></div>
                 : p.outside_warning_area
                   ? <div><b>Outside the warning area</b><span>{km(p.perimeter_clearance_m)} from the fire perimeter</span></div>
-                  : <div className="warnf"><b>Site is being reassigned</b><span>The fire moved. Wait for a new pass.</span></div>}
+                  : <div className="warnf"><b>Now inside the warning area</b><span>The fire moved. Dispatch has not assigned another site.</span></div>}
             </div>
-            <p className="cap k">Being prepared for you</p>
+            <p className="cap k">{released ? 'No longer reserved' : 'Being prepared for you'}</p>
             <ul className="prep">
               {p.prepared.map((item) => (
                 <li key={item.label}>
                   <Badge kind={item.kind} />
                   <span><O2 text={KINDS[item.kind].label} /><small>{item.label}</small></span>
-                  {item.held && <span className="held"><Icon name="check" size={13} />Held</span>}
+                  {item.held && <span className="held"><Icon name="check" size={13} />Reserved</span>}
                 </li>
               ))}
             </ul>
             <div className="perf" />
             <div className="stub">
-              <Qr text={`BAYMUSTER:${p.intake_token}`} label={`Check-in code ${p.intake_token}`} />
+              <Qr text={qrPayload(p.intake_token)} label={`Check-in code ${p.intake_token}`} />
               <div>
-                <p className="cap">Show this at intake</p>
+                <p className="cap">{spent ? 'No longer valid at intake' : 'Show this at intake'}</p>
                 <Token value={p.intake_token} />
-                <span className={`st${inside ? ' in' : released || expired ? ' off' : ''}`}>
-                  {inside ? <><Icon name="check" size={15} />Checked in</> : released ? 'Bay released' : expired ? 'Token expired' : <><Icon name="clock" size={15} />Bay held for you</>}
+                <span className={`st${inside ? ' in' : spent ? ' off' : ''}`}>
+                  {inside ? <><Icon name="check" size={15} />Checked in</> : released ? 'Bay released to the shelter' : expired ? 'Token expired' : <><Icon name="clock" size={15} />Bay reserved for you</>}
                 </span>
               </div>
             </div>
           </> : (
             <div className="wait">
               <p className="cap k">Your shelter</p>
-              <h1>Not assigned yet</h1>
-              <p>The county is still finding a site with <Badges needs={pass.needs} /> free. You will not be sent somewhere that cannot take you. Keep this page open; it updates when a bay is held.</p>
+              <h1>No bay reserved</h1>
+              <p>The confirmed wave reserved no site with <Badges needs={pass.needs} /> for this household. You will not be sent somewhere that cannot take you. This page shows a shelter only once dispatch reserves a bay.</p>
             </div>
           )}
         </article>
         <aside className="pnote">
-          <h2>{pass.notice?.title ?? 'What to bring'}</h2>
-          <p>{pass.notice?.body_markdown}</p>
-          <div className="sec"><p className="pv"><Icon name="shield" size={17} /><span>No name on this pass. The intake desk knows you by token and sees only the equipment to prepare.</span></p></div>
+          {!spent && <><h2>{pass.notice?.title ?? 'What to bring'}</h2><p>{pass.notice?.body_markdown}</p></>}
+          <div className={spent ? undefined : 'sec'}><p className="pv"><Icon name="shield" size={17} /><span>No name on this pass. The intake desk knows you by token and sees only the equipment to prepare.</span></p></div>
           <p className="foot" style={{ marginTop: 14 }}>Drill data. This pass shows only your household.</p>
         </aside>
       </div>

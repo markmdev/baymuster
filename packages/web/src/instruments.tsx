@@ -1,4 +1,4 @@
-import { KINDS, KIND_ORDER, scarcityMoves, type BayCount, type Kind, type Plan, type SiteState } from './model.ts';
+import { KINDS, KIND_ORDER, scarcityMoves, type BayCount, type Kind, type Plan, type PlanWords, type SiteState } from './model.ts';
 import { useTweenedNumber } from './shared-hooks/useTweenedNumber.ts';
 
 const byRef = (a: { ref: string }, b: { ref: string }) => a.ref.localeCompare(b.ref, 'en', { numeric: true });
@@ -11,11 +11,11 @@ export function Target({ size = 22 }: { size?: number }) {
   );
 }
 
-export function Muster({ plan, bays }: { plan: Plan; bays: BayCount }) {
+export function Muster({ plan, bays, words }: { plan: Plan; bays: BayCount; words: PlanWords }) {
   const shown = useTweenedNumber(plan.placed);
   const cells = [
-    ...[...plan.placements].sort(byRef).map((p) => ({ ref: p.ref, state: p.heldFor.length ? 'div' : 'on', note: `placed at ${p.to}${p.heldFor.length ? `, diverted to keep a bay for ${p.heldFor.join(' and ')}` : ''}` })),
-    ...[...plan.unplaced].sort(byRef).map((u) => ({ ref: u.ref, state: 'un', note: 'needs a decision' })),
+    ...[...plan.placements].sort(byRef).map((p) => ({ ref: p.ref, state: p.heldFor.length ? 'div' : 'on', note: `${plan.confirmed ? 'reserved at' : 'proposed for'} ${p.to}${p.heldFor.length ? `, diverted to keep a bay for ${p.heldFor.join(' and ')}` : ''}` })),
+    ...[...plan.unplaced].sort(byRef).map((u) => ({ ref: u.ref, state: 'un', note: words.unplaced.toLowerCase() })),
   ];
   const count = Math.max(cells.length, 1);
   const pitch = Math.min(19, 400 / count);
@@ -31,14 +31,15 @@ export function Muster({ plan, bays }: { plan: Plan; bays: BayCount }) {
       <div className="ms-read">
         <span className="n">{shown}</span>
         <div className="ms-side">
+          <span className={`cap ps${plan.confirmed ? ' ok' : ''}`}>{words.state}</span>
           <span className="of">of {plan.eligible} placed</span>
           {plan.unplaced.length > 0
-            ? <span className="st al"><Target size={18} />{plan.unplaced.length} need{plan.unplaced.length === 1 ? 's' : ''} a decision</span>
+            ? <span className="st al"><Target size={18} />{plan.unplaced.length} {plan.confirmed ? 'not placed in this wave' : `need${plan.unplaced.length === 1 ? 's' : ''} a decision`}</span>
             : <span className="st okk">Everyone inside the buffer is placed</span>}
         </div>
       </div>
       <svg className="ms-strip" viewBox={`0 0 ${Math.max(width, 1)} ${side + 10}`} width={width} role="img"
-        aria-label={`${plan.placed} of ${plan.eligible} households inside the buffer hold a bay; ${plan.unplaced.length} need a decision`}>
+        aria-label={`${plan.placed} of ${plan.eligible} households inside the buffer ${plan.confirmed ? 'hold a reserved bay' : 'are placed in this proposal, with no bay reserved yet'}; ${plan.unplaced.length} ${plan.confirmed ? 'not placed in this wave' : 'need a decision'}`}>
         {cells.map((c, i) => {
           const x = i * pitch, mid = side / 2;
           return (
@@ -55,7 +56,7 @@ export function Muster({ plan, bays }: { plan: Plan; bays: BayCount }) {
       </svg>
       <p className="ms-key">
         {plan.confirmed
-          ? <><span><b>{plan.placed}</b> household{plan.placed === 1 ? '' : 's'} placed</span><span><b>{bays.held}</b> of <b>{bays.usable}</b> bays reserved</span></>
+          ? <span><b>{bays.held}</b> of <b>{bays.usable}</b> bays reserved</span>
           : <>
               {cap !== null && <span><svg width="9" height="7" viewBox="0 0 8 6" aria-hidden="true"><path className="ms-cap" d="M0 0h8L4 6z" /></svg>Supply cap <b>{cap}</b></span>}
               {naive !== null && <span><svg width="9" height="7" viewBox="0 0 8 6" aria-hidden="true"><path className="ms-naive" d="M.8 .6h6.4L4 5.2z" /></svg>Nearest-first <b>{naive}</b></span>}
@@ -83,12 +84,13 @@ function columns(siteList: SiteState[]) {
 
 type MatrixProps = {
   siteList: SiteState[];
+  words: PlanWords;
   canToggle: boolean;
   locked: boolean;
   onToggle: (code: string) => void;
 };
 
-export function BayMatrix({ siteList, canToggle, locked, onToggle }: MatrixProps) {
+export function BayMatrix({ siteList, words, canToggle, locked, onToggle }: MatrixProps) {
   const { cols, width } = columns(siteList);
   const free = (kind: Kind) => siteList.filter((s) => s.state === 'open').reduce((n, s) => {
     const k = s.kinds.find((x) => x.kind === kind);
@@ -96,7 +98,7 @@ export function BayMatrix({ siteList, canToggle, locked, onToggle }: MatrixProps
   }, 0);
   const flagText = (s: SiteState) => (s.state === 'closed' ? 'Closed' : s.meters > 0 ? `In buffer · ${s.meters.toLocaleString('en-US')} m` : 'In fire perimeter');
   return (
-    <div className="bm" role="table" aria-label="Shelter bays, held of total, by equipment">
+    <div className="bm" role="table" aria-label={`Shelter bays, ${words.bays} of total, by equipment`}>
       <div className="bm-r bm-h" role="row">
         <span className="cap" role="columnheader">Shelter bays</span>
         <svg className="bm-s" width={width} height="12" viewBox={`0 0 ${width} 12`} aria-hidden="true">
@@ -109,7 +111,7 @@ export function BayMatrix({ siteList, canToggle, locked, onToggle }: MatrixProps
           <span className="nm2" role="cell">{s.shelter.short}</span>
           <span className="ct" role="cell">{s.state === 'open' ? `${s.used}/${s.capacity}` : <span className="flag">{flagText(s)}</span>}</span>
           <svg className="bm-s" width={width} height={LAMP + 2} viewBox={`0 0 ${width} ${LAMP + 2}`} role="img"
-            aria-label={s.state === 'open' ? s.kinds.map((k) => `${KINDS[k.kind].label} ${k.used} of ${k.capacity} held`).join(', ') : 'Not in use'}>
+            aria-label={s.state === 'open' ? s.kinds.map((k) => `${KINDS[k.kind].label} ${k.used} of ${k.capacity} ${words.bays}`).join(', ') : 'Not in use'}>
             {cols.map((c) => {
               const k = s.kinds.find((x) => x.kind === c.kind);
               if (!k) return <circle key={c.kind} className="bm-none" cx={c.x + LAMP / 2} cy={LAMP / 2 + 1} r="1" />;
@@ -126,12 +128,12 @@ export function BayMatrix({ siteList, canToggle, locked, onToggle }: MatrixProps
         </div>
       ))}
       <div className="bm-r bm-f" role="row">
-        <span className="cap" role="rowheader">Free now</span>
+        <span className="cap" role="rowheader">{words.free}</span>
         <svg className="bm-s" width={width} height="13" viewBox={`0 0 ${width} 13`} role="img" aria-label={cols.map((c) => `${KINDS[c.kind].label}: ${free(c.kind)} free`).join(', ')}>
           {cols.map((c) => <text key={c.kind} className={`bm-n${free(c.kind) === 0 ? ' zero' : ''}`} x={c.x} y="11">{free(c.kind)}</text>)}
         </svg>
       </div>
-      <p className="bm-l"><svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><rect className="lamp on" x=".6" y="1.6" width="6.8" height="6.8" rx="1" /><rect className="lamp" x="11.6" y="1.6" width="6.8" height="6.8" rx="1" /><rect className="lamp off" x="22.6" y="1.6" width="6.8" height="6.8" rx="1" /></svg>held · free · not in use</p>
+      <p className="bm-l"><svg width="30" height="10" viewBox="0 0 30 10" aria-hidden="true"><rect className="lamp on" x=".6" y="1.6" width="6.8" height="6.8" rx="1" /><rect className="lamp" x="11.6" y="1.6" width="6.8" height="6.8" rx="1" /><rect className="lamp off" x="22.6" y="1.6" width="6.8" height="6.8" rx="1" /></svg>{words.bays} · free · not in use</p>
     </div>
   );
 }

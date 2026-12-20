@@ -2,20 +2,26 @@ export type Kind = 'oxygen_bay' | 'ada_cot' | 'dialysis_transfer' | 'animal_bay'
 export type LonLat = [number, number];
 
 export const KIND_ORDER: Kind[] = ['oxygen_bay', 'ada_cot', 'dialysis_transfer', 'animal_bay', 'general_cot'];
-export const KINDS: Record<Kind, { short: string; label: string }> = {
-  oxygen_bay: { short: 'O2', label: 'Powered O2 bay' },
-  ada_cot: { short: 'ADA', label: 'ADA cot' },
-  dialysis_transfer: { short: 'DIA', label: 'Dialysis transfer' },
-  animal_bay: { short: 'SVC', label: 'Service-animal bay' },
-  general_cot: { short: 'COT', label: 'General cot' },
+export const KINDS: Record<Kind, { short: string; label: string; prep: string }> = {
+  oxygen_bay: { short: 'O2', label: 'Powered O2 bay', prep: 'Check power at the outlet' },
+  ada_cot: { short: 'ADA', label: 'ADA cot', prep: 'Clear a lift path to the cot' },
+  dialysis_transfer: { short: 'DIA', label: 'Dialysis transfer', prep: 'Confirm the dialysis transport contact' },
+  animal_bay: { short: 'SVC', label: 'Service-animal bay', prep: 'Keep the bay clear for a service animal' },
+  general_cot: { short: 'COT', label: 'General cot', prep: 'Set up the cot' },
 };
 
 const REASONS: Record<string, string> = {
-  SHELTER_CLOSED: 'Only compatible site is closed',
-  SHELTER_IN_HAZARD_BUFFER: 'Only compatible site is inside the warning buffer',
+  SHELTER_CLOSED: 'No compatible site open outside buffer',
+  SHELTER_IN_HAZARD_BUFFER: 'No compatible site outside the buffer',
   NO_COMPATIBLE_BUNDLE: 'No site offers this combination of equipment',
   BAY_RELEASED: 'Bay released at the intake desk',
-  BAY_OPENED: 'A bay opened after this wave was confirmed',
+  NOT_IN_WAVE: 'Not in the confirmed wave',
+  INVALID_POLYGON: 'The outline crosses itself',
+  POLYGON_TOO_LARGE: 'That perimeter is larger than 1,500 km²',
+  POLYGON_TOO_COMPLEX: 'The outline has too many points',
+  TOKEN_EXPIRED: 'This token has expired',
+  TOKEN_NOT_EXPECTED_HERE: 'This token is not waiting at this desk',
+  TOKEN_NOT_ACTIVE_HERE: 'This token no longer holds a bay at this desk',
 };
 
 export function reasonText(code: string): string {
@@ -59,6 +65,7 @@ export type Plan = {
   upper: number;
   alreadyPlaced: number;
   stateVersion: number | null;
+  priority: Kind[] | null;
   greedy: { placed: number; stranded: string[] } | null;
   placements: Placement[];
   unplaced: Unplaced[];
@@ -81,6 +88,7 @@ function planFrom(plan: any, codeOf: (id: string | null) => string | null): Plan
     upper: plan.upper_bound,
     alreadyPlaced: plan.already_placed_count ?? 0,
     stateVersion: plan.state_version ?? null,
+    priority: plan.priority_order ?? null,
     greedy: plan.greedy_baseline ? { placed: plan.greedy_baseline.placed_count, stranded: plan.greedy_baseline.stranded_case_refs } : null,
     placements: plan.assignments.map((a: any): Placement => ({
       ref: a.case_ref, householdId: a.household_id ?? null, needs: a.needs, to: a.shelter_code, meters: a.distance_m,
@@ -106,16 +114,25 @@ export function sceneFromReplay(replay: any): Scene {
 const HOLDS_A_BAY = new Set(['dispatched', 'in_transit', 'checked_in']);
 const byRef = (a: { ref: string }, b: { ref: string }) => a.ref.localeCompare(b.ref, 'en', { numeric: true });
 
+const ONE_WAVE = 'This drill confirms one wave, so nothing is reserved for it.';
+
 function confirmedPlan(snapshot: any, rest: Plan, codeOf: (id: string | null) => string | null): Plan {
   const households = new Map<string, any>(snapshot.households.map((h: any) => [h.id, h]));
   const held = snapshot.assignments.filter((a: any) => HOLDS_A_BAY.has(a.status));
-  const released = new Set<string>(snapshot.assignments.filter((a: any) => !HOLDS_A_BAY.has(a.status)).map((a: any) => a.household_id));
+  const holding = new Set<string>(held.map((a: any) => a.household_id));
+  const released: Unplaced[] = [...new Set<string>(snapshot.assignments.map((a: any) => a.household_id))].filter((id) => !holding.has(id))
+    .map((id) => ({ ref: households.get(id).case_ref, needs: households.get(id).needs, code: 'BAY_RELEASED',
+      detail: 'The intake desk released this household’s bay back to the shelter’s capacity. This drill confirms one wave, so the household is not placed again.' }));
+  const leftOut = (u: { ref: string; needs: Kind[] }, detail: string): Unplaced => ({ ref: u.ref, needs: u.needs, code: 'NOT_IN_WAVE', detail });
+  // WHY: a fresh preview hands released bays to other households, so the shortages it reports are real only while it proposes nothing.
+  const simulated = (u: Unplaced) => rest.placements.length > 0 && u.code.startsWith('CAPACITY_EXHAUSTED');
   return {
     ...rest,
     confirmed: true,
     eligible: rest.eligible + held.length,
     placed: held.length,
     upper: rest.upper + held.length,
+    priority: null,
     greedy: null,
     placements: held.map((a: any): Placement => {
       const household = households.get(a.household_id);
@@ -125,10 +142,11 @@ function confirmedPlan(snapshot: any, rest: Plan, codeOf: (id: string | null) =>
       };
     }).sort(byRef),
     unplaced: [
-      ...rest.unplaced,
-      ...rest.placements.map((p): Unplaced => (released.has(p.householdId!)
-        ? { ref: p.ref, needs: p.needs, code: 'BAY_RELEASED', detail: 'The intake desk released this household’s bay, so it is no longer part of the confirmed wave.' }
-        : { ref: p.ref, needs: p.needs, code: 'BAY_OPENED', detail: 'A released bay now fits this household. It was not part of the confirmed wave.' })),
+      ...released,
+      ...[
+        ...rest.placements.map((p) => leftOut(p, `A bay released at an intake desk would now fit this household. ${ONE_WAVE}`)),
+        ...rest.unplaced.map((u) => (simulated(u) ? leftOut(u, `This household was not placed when the wave was confirmed. ${ONE_WAVE}`) : u)),
+      ].filter((u) => !released.some((r) => r.ref === u.ref)),
     ].sort(byRef),
   };
 }
@@ -150,8 +168,8 @@ export function sceneFromDrill(snapshot: any, plan: any): Scene {
       id: s.id, code: s.code, name: s.name, short: s.short_name, address: s.public_address, at: [s.lon, s.lat], status: s.status,
       capacity: count(s.slots), held: count(s.slots.filter((slot: { held?: boolean }) => slot.held)) })),
     households: snapshot.households.map((h: any): Household => ({ id: h.id, ref: h.case_ref, needs: h.needs, at: [h.lon, h.lat] })),
-    // WHY: once a wave is confirmed the database's assignments are the plan, so a reload shows what was dispatched and not a fresh proposal.
-    plan: snapshot.assignments.some((a: any) => HOLDS_A_BAY.has(a.status)) ? confirmedPlan(snapshot, proposed, codeOf) : proposed,
+    // WHY: any stored assignment, held or released, means the drill's one wave was confirmed, so a reload never offers a second.
+    plan: snapshot.assignments.length ? confirmedPlan(snapshot, proposed, codeOf) : proposed,
   };
 }
 
@@ -177,6 +195,12 @@ export function sites(scene: Scene): SiteState[] {
 }
 
 export type BayCount = { held: number; usable: number };
+
+export type PlanWords = { state: string; bays: string; free: string; unplaced: string };
+
+export const planWords = (plan: Plan): PlanWords => (plan.confirmed
+  ? { state: plan.placed ? 'Confirmed · bays reserved' : 'Confirmed · every bay released', bays: 'reserved', free: 'Free now', unplaced: 'Not placed in this wave' }
+  : { state: 'Proposed · nothing reserved', bays: 'proposed', free: 'Free after plan', unplaced: 'Needs a decision' });
 
 export function bayCount(siteList: SiteState[]): BayCount {
   return {
@@ -239,14 +263,17 @@ export const PRIORITY_ORDERS: { id: string; label: string; order: Kind[] }[] = [
   { id: 'access', label: 'ADA > Service animal > O2', order: ['ada_cot', 'animal_bay', 'oxygen_bay', 'dialysis_transfer', 'general_cot'] },
 ];
 
-export type Command = { group: string; label: string; run: () => void };
+const QR_PREFIX = 'BAYMUSTER:';
 
-export function searchCommands(commands: Command[], query: string): Command[] {
-  const words = query.toLowerCase().replace(/₂/g, '2').split(/\s+/).filter(Boolean);
-  return commands.filter((c) => words.every((w) => `${c.group} ${c.label}`.toLowerCase().includes(w)));
-}
+export const qrPayload = (token: string) => `${QR_PREFIX}${token}`;
 
 export function findToken<T extends { intake_token: string }>(rows: T[], typed: string): T[] {
-  const q = typed.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return q ? rows.filter((r) => r.intake_token.replace('-', '').includes(q)) : rows;
+  const bare = (text: string) => text.replace(/[^A-Z0-9]/g, '');
+  const text = typed.trim().toUpperCase();
+  if (text.startsWith(QR_PREFIX)) {
+    const scanned = bare(text.slice(QR_PREFIX.length));
+    return rows.filter((r) => bare(r.intake_token) === scanned);
+  }
+  const q = bare(text);
+  return q ? rows.filter((r) => bare(r.intake_token).endsWith(q) || bare(r.intake_token).startsWith(q)) : rows;
 }

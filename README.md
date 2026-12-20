@@ -12,7 +12,7 @@ The app was built by a coding agent working from the official AWS `aws-amplify` 
 |---|---|
 | Install | `aws agent-toolkit add-skill --skill-name aws-amplify --agent claude-code --region us-east-1 --no-sign-request` |
 | Installed version | `v3` (`.aws-skill-metadata`), `SKILL.md` SHA-256 `14ff3d0279a0b3cd783ef6f13881cd97fbfe05a9ff7fe2bf0679a6974cfff551`, 98 reference files |
-| Local build | `npm test`: 42 backend tests, the production build, 34 site tests, on PostgreSQL 17.6 with PostGIS 3.5.3 |
+| Local build | `npm test`: 42 backend tests, the production build, 38 site tests, on PostgreSQL 17.6 with PostGIS 3.5.3 |
 | Hosted deploy | **Live on Amplify Gen 3 Basic (`$0/mo`):** [`https://preview-c4zn--baymuster.amplify.app`](https://preview-c4zn--baymuster.amplify.app) · initial deploy `qbb64q0qqm` (`preview`, `us-east-1`): 11 migrations applied in 33s on PostgreSQL 17.9 + PostGIS 3.5.6 + `btree_gist` 1.7, `aws amplifygen3 db lint` returned 0 rows, `logs-config` `null` (0% CloudWatch/S3 log delivery), hosted DB `18.49 MB` (`1.8%` of 1 GB-month cap), browser 10-preview benchmark median `374 ms` / slowest `604 ms`, isolated Shelter A intake handoff verified (`6` tokens, `0` private fields). |
 
 What the skill changed in this repository:
@@ -26,11 +26,11 @@ What the skill changed in this repository:
 
 ## What it does
 
-- **Drill replay at `/`.** Opens with no sign-in and reads with JavaScript off. 24 households, 6 shelters, one fire perimeter with a 1.5 km warning buffer. The planner places 19 of the 20 households inside the buffer, which is the most the equipment allows, and names the one it cannot place with a reason code.
+- **Drill replay at `/`.** Opens with no sign-in and reads with JavaScript off. 24 households, 6 shelters, one fire perimeter with a 1.5 km warning buffer. The planner places 19 of the 20 households inside the buffer, which is the most the equipment allows, and names the one it cannot place with the reason.
 - **Live drill.** One click gives you a private copy. Close a shelter or drag the fire perimeter and the plan redraws. Diversions that keep a scarce bay free for the only household that fits it are drawn in blue.
-- **Confirm dispatch.** Locks every bay of every household's bundle in one transaction. Two dispatchers cannot take the same bay.
-- **Shelter intake desk.** Each shelter sees its own arrivals as tokens and equipment. No names, addresses or case notes reach it.
-- **Boarding pass.** Each household sees its own shelter, what is being prepared, and how far the shelter is from the fire.
+- **Confirm dispatch.** Until you confirm, the plan is a proposal and nothing is reserved. Confirming locks every bay of every household's bundle in one transaction. Two dispatchers cannot take the same bay.
+- **Shelter intake desk.** Every receiving shelter gets its own one-time link. Each desk sees its own arrivals as tokens and equipment. No names, addresses or case notes reach it.
+- **Boarding pass.** Every placed household gets its own one-time link, and sees its own shelter, what is being prepared, and how far the shelter is from the fire.
 - **Proof and cost at `/results`.** The measured numbers behind each claim.
 
 ## Run it locally

@@ -36,5 +36,5 @@ test('a full service refuses a sixth start without signing the dispatcher out of
   });
   const own = await client.rpc('drill_snapshot', { p_drill_id: first.drill_id });
   assert.equal(own.data.drill?.id, first.drill_id, 'the original dispatcher must still lead this drill');
-  assert.equal(message, 'Too many live drills right now. (DRILL_CAPACITY)');
+  assert.equal(message, 'Too many live drills right now.');
 });

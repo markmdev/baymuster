@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -46,18 +47,46 @@ test('the replay markup keeps the tally and the decisions outside every disclosu
   const html = readFileSync(join(dist, 'index.html'), 'utf8');
   assert.ok(!/<details[^>]*\sopen/.test(html), 'every disclosure ships closed');
   const first = visible(html.replace(/<details[\s\S]*?<\/details>|<section class="(printonly|sr)"[\s\S]*?<\/section>/g, ' '));
-  for (const phrase of ['19', 'of 20 placed', '1 needs a decision', 'H-05', 'No dialysis transfer left in range', 'Scarcity diversions', 'Free now', 'Start live drill']) {
+  for (const phrase of ['19', 'Proposed · nothing reserved', 'of 20 placed', '1 needs a decision', 'H-05', 'No dialysis transfer left in range', 'Scarcity diversions', 'Free after plan', 'Start live drill']) {
     assert.ok(first.includes(phrase), `${phrase} is outside every disclosure`);
   }
-  for (const phrase of ['CAPACITY_EXHAUSTED', 'Fire perimeter, uncontrolled edge', 'Nearest-first would place', 'nearest was']) {
+  for (const phrase of ['Every open, hazard-clear dialysis transfer', 'Fire perimeter, uncontrolled edge', 'Nearest-first would place', 'nearest was']) {
     assert.ok(html.includes(phrase) && !first.includes(phrase), `${phrase} sits behind a disclosure`);
   }
 });
 
+const pending: Promise<void>[] = [];
+
+pending.push(test('the replay never words its proposal as a reservation or shows a raw reason code', () => {
+  const html = readFileSync(join(dist, 'index.html'), 'utf8');
+  for (const phrase of ['bays held', 'Bay held', 'Free now', 'hold a bay', 'CAPACITY_EXHAUSTED', 'state version', 'Reason codes']) {
+    assert.ok(!html.includes(phrase), `${phrase} is not in the replay`);
+  }
+  assert.ok(html.includes('bays proposed') && html.includes('Bay proposed'));
+}));
+
 test('the proof page reads without JavaScript', () => {
   const text = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
-  for (const phrase of ['What we checked, and how', '19 of 20 placed', '71 of 71 checks pass', '$0 a month', '18.49 MB measured on hosted PostgreSQL 17.9']) assert.ok(text.includes(phrase), phrase);
+  for (const phrase of ['What we checked, and how', '19 of 20 placed', '71 of 71 checks pass', '$0 a month', '18.49 MB measured on hosted PostgreSQL 17.9', 'Four routes, two prerendered']) assert.ok(text.includes(phrase), phrase);
+  assert.ok(!text.includes('Measure 10 previews'), 'the proof page starts no drill of its own');
 });
+
+pending.push(test('the proof receipt lists every migration in the repository by name and content hash', () => {
+  const directory = new URL('../../../migrations/', import.meta.url);
+  const onDisk = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()
+    .map((name) => `${name} ${createHash('sha256').update(readFileSync(new URL(name, directory), 'utf8')).digest('hex').slice(0, 12)}`);
+  const proof = JSON.parse(readFileSync(new URL('../src/data/proof.json', import.meta.url), 'utf8'));
+  assert.ok(onDisk.length > 0);
+  assert.deepEqual(proof.platform.migrations, onDisk);
+  const page = visible(readFileSync(join(dist, 'results/index.html'), 'utf8'));
+  assert.ok(page.includes(`The same ${onDisk.length} migrations`), 'the proof page counts the migrations in the repository');
+}));
+
+pending.push(test('exactly the pages the proof page calls prerendered ship with their content', () => {
+  const drawn = ['index.html', 'intake/index.html', 'pass/index.html', 'results/index.html']
+    .filter((page) => !/<div id="root">\s*<\/div>/.test(readFileSync(join(dist, page), 'utf8')));
+  assert.deepEqual(drawn, ['index.html', 'results/index.html']);
+}));
 
 test('nothing in the build leaks a machine path, a private field, or a third-party font host', () => {
   for (const path of files(dist).filter((f) => /\.(html|js|css|json|svg)$/.test(f))) {
@@ -79,3 +108,5 @@ test('the routes from the deploy config serve each persona page, and unknown pat
   assert.equal(new Set([titles['/'], titles['/intake'], titles['/pass'], titles['/results']]).size, 4, JSON.stringify(titles));
   assert.equal(titles['/no-such-page'], titles['/']);
 });
+
+await Promise.all(pending);

@@ -4,7 +4,7 @@
   "h20_m": 1450.1,
   "h21_m": 1550
  },
- "recorded_at": "2026-12-17T22:22:18.579Z",
+ "recorded_at": "2026-12-20T11:18:48.080Z",
  "fixture_replay": {
   "eligible": 20,
   "placed": 19,
@@ -45,6 +45,11 @@
   "oversized": "9296 km² exceeds the 1,500 km² drill limit.",
   "over_complex": "POLYGON_TOO_COMPLEX"
  },
+ "two_bay": {
+  "greedy_placed": 1,
+  "baymuster_placed": 2,
+  "h01_diverted": "Site A (1.2 km) is the only compatible site for H-02, so H-01 goes to Site B (2.1 km) and both are placed."
+ },
  "spatial_bench": {
   "rows": 10024,
   "matched_in_buffer": 204,
@@ -54,18 +59,18 @@
    "Index Scan (hazard_zones_pkey)",
    "Index Scan (household_registry_geog_idx)"
   ],
-  "explain_execution_ms": 8.022,
-  "explain_planning_ms": 0.81,
-  "query_p50_ms": 1,
-  "query_p95_ms": 1.79
+  "explain_execution_ms": 6.866,
+  "explain_planning_ms": 0.78,
+  "query_p50_ms": 1.26,
+  "query_p95_ms": 1.63
  },
  "latency_local": {
-  "preview_http_p50_ms": 11.92,
-  "preview_http_p95_ms": 16.64,
-  "preview_sql_p50_ms": 4.83,
-  "preview_sql_p95_ms": 7,
-  "confirm_http_p50_ms": 9.64,
-  "confirm_http_p95_ms": 19.47,
+  "preview_http_p50_ms": 10.36,
+  "preview_http_p95_ms": 16.6,
+  "preview_sql_p50_ms": 3.92,
+  "preview_sql_p95_ms": 6.25,
+  "confirm_http_p50_ms": 6.92,
+  "confirm_http_p95_ms": 11.81,
   "runs": 20,
   "note": "Loopback only: no network, TLS or cold wake."
  },
@@ -79,7 +84,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 46.3
+   "wall_ms": 205.2
   },
   {
    "run": 2,
@@ -90,7 +95,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 54.4
+   "wall_ms": 19.1
   },
   {
    "run": 3,
@@ -101,7 +106,7 @@
    "partial_bundles": 0,
    "double_placed": 0,
    "all_in_flight_together": true,
-   "wall_ms": 10.7
+   "wall_ms": 13.9
   }
  ],
  "direct_23P01": {
@@ -119,6 +124,16 @@
   "while_overdue": "CAPACITY_CONFLICT",
   "released_slots": 2,
   "after_release": "ok"
+ },
+ "expired_token": {
+  "unarrived": "TOKEN_EXPIRED",
+  "checked_in_bays_still_held": 2,
+  "released_after_expiry": 1
+ },
+ "drill_cap_race": {
+  "concurrent_starts": 10,
+  "created": 5,
+  "refused": 5
  },
  "idempotent_replay": {
   "placements": 19,
@@ -649,7 +664,10 @@
    "20261217200500_drill_lifecycle.sql 426c1a892870",
    "20261217200600_constrained_allocator.sql 00c1489fb0df",
    "20261217200700_dispatch_and_intake.sql ee9251b430c0",
-   "20261217200800_boarding_pass_and_replay.sql 84bd5525677f"
+   "20261217200800_boarding_pass_and_replay.sql 84bd5525677f",
+   "20261219102000_atomic_limits.sql 389610d30080",
+   "20261219102100_handoff_roles.sql 9260fe4fff95",
+   "20261219103300_serialize_wave_confirms.sql fbdea6f2d269"
   ]
  },
  "no_temp_privilege": {
@@ -661,6 +679,14 @@
   "households": 24,
   "private_fields_found": 0
  },
+ "sdk_contract": {
+  "client": "@aws-amplifygen3/backend-client-js 1.0.0",
+  "auth_mode": "token",
+  "sign_up": "throwaway email, session at once",
+  "drill_through_rpc": 19,
+  "second_client_rows": 0,
+  "signed_out_rpc_status": 401
+ },
  "boarding_pass": {
   "shelter": "A",
   "clearance_m": 2651,
@@ -671,28 +697,5 @@
   "private_fields_found": 0,
   "unplaced_household_pass": "no shelter shown"
  },
- "two_bay": {
-  "greedy_placed": 1,
-  "baymuster_placed": 2,
-  "h01_diverted": "Site A (1.2 km) is the only compatible site for H-02, so H-01 goes to Site B (2.1 km) and both are placed."
- },
- "sdk_contract": {
-  "client": "@aws-amplifygen3/backend-client-js 1.0.0",
-  "auth_mode": "token",
-  "sign_up": "throwaway email, session at once",
-  "drill_through_rpc": 19,
-  "second_client_rows": 0,
-  "signed_out_rpc_status": 401
- },
- "expired_token": {
-  "unarrived": "TOKEN_EXPIRED",
-  "checked_in_bays_still_held": 2,
-  "released_after_expiry": 1
- },
- "drill_cap_race": {
-  "concurrent_starts": 10,
-  "created": 5,
-  "refused": 5
- },
- "source_commit": "308dc4e"
+ "source_commit": "3600468"
 }
